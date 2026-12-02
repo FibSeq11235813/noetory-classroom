@@ -1,3 +1,4 @@
+import {createLiveViewport} from "./live-viewport.mjs";
 import {capturePresentationTools,watchPresentationTools} from "./presentation-tools.mjs?sync=4";
 import {TOOL_CATALOG,WIDGET_TOOLS,defaultToolPolicy} from "./tool-policy.mjs";
 import {savedPageCount,clearPDFAnnotations,choosePDFMemory} from "./pdf-memory.mjs";
@@ -443,6 +444,7 @@ if(queryCode){
   if(previous) void join(queryCode,previous).catch(error=>notice(error.message));
 }
 const liveWorkCache=new Map(),liveSlideCache=new Map(),liveGraphCache=new Map();
+const liveViewport=createLiveViewport({viewport:$("liveViewport"),canvas:$("liveStudentCanvas"),zoomIn:$("liveIn"),zoomOut:$("liveOut"),fitPage:$("liveFit"),fitWidth:$("liveWidth"),output:$("liveZoom"),render:renderLiveBoard});
 let lastTeacherStudents=[];
 function liveStatus(student){
   const age=Date.now()-Number(student.last_seen),activityAge=Date.now()-Number(student.last_activity);
@@ -483,11 +485,11 @@ async function renderLiveBoard(canvas,board,targetWidth=300){
 function updateLiveViewer(slides){
   const dialog=$("liveViewer");if(!dialog?.open)return;const id=dialog.dataset.studentId,student=lastTeacherStudents.find(item=>item.id===id);if(!student)return;
   const status=liveStatus(student);$("liveStudentTitle").textContent=student.name;$("liveStudentMeta").textContent=`${status.label} · ${liveSlideLabel(slides,student.current_slide)}`;
-  void renderLiveBoard($("liveStudentCanvas"),liveWorkCache.get(id)?.board,900);
+  liveViewport.update(liveWorkCache.get(id)?.board||null,id);
 }
 function openLiveStudent(student,slides){
   const dialog=$("liveViewer");dialog.dataset.studentId=student.id;const status=liveStatus(student);$("liveStudentTitle").textContent=student.name;
-  $("liveStudentMeta").textContent=`${status.label} · ${liveSlideLabel(slides,student.current_slide)}`;void renderLiveBoard($("liveStudentCanvas"),liveWorkCache.get(student.id)?.board,900);if(!dialog.open)dialog.showModal();
+  $("liveStudentMeta").textContent=`${status.label} · ${liveSlideLabel(slides,student.current_slide)}`;if(!dialog.open)dialog.showModal();liveViewport.open(liveWorkCache.get(student.id)?.board||null,student.id);
 }
 async function refreshStudentMonitor(slides){
   const {students}=await api(roomPath()+"/students",{token:state.token});lastTeacherStudents=students;const ids=new Set(students.map(student=>student.id));
@@ -502,7 +504,7 @@ async function refreshStudentMonitor(slides){
     const badge=document.createElement("span");badge.className="student-status "+status.key;badge.textContent=status.label;head.append(left,badge);const canvas=document.createElement("canvas");void renderLiveBoard(canvas,liveWorkCache.get(student.id)?.board,300);card.append(head,canvas);card.onclick=()=>openLiveStudent(student,slides);return card;});
   $("studentMonitor").replaceChildren(...cards);updateLiveViewer(slides);
 }
-$("liveViewer").onclose=()=>$("liveViewer").removeAttribute("data-student-id");
+$("liveViewer").onclose=()=>{liveViewport.close();$("liveViewer").removeAttribute("data-student-id");};
 
 let refreshing=false;
 async function refresh(){

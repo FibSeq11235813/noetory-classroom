@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Paperdesk Classroom</title><link rel="stylesheet" href="/classroom.css?sync=4"><script src="/vendor/pdf-lib.min.js"></script><script type="module" src="/classroom.mjs?sync=4"></script></head>
+<title>Paperdesk Classroom</title><link rel="stylesheet" href="/classroom.css?sync=5"><script src="/vendor/pdf-lib.min.js"></script><script type="module" src="/classroom.mjs?sync=5"></script></head>
 <body>
 <header><a class="brand" href="/">Paperdesk<span> Classroom</span></a><span id="connection" role="status"></span></header>
 <main>
@@ -62,5 +62,5 @@
 <p id="notice" role="status"></p>
 </main>
 <dialog id="viewer"><div class="submission-heading"><h2 id="submissionTitle"></h2><form method="dialog"><button aria-label="Close preview">Close</button></form></div><div class="submission-controls"><button id="submissionOut" aria-label="Zoom shared work out">−</button><button id="submissionIn" aria-label="Zoom shared work in">+</button><button id="submissionFit">Fit page</button><button id="submissionSnip">Snip to my workspace</button><span id="submissionStatus" role="status"></span></div><div id="submissionBoard"></div></dialog>
-<dialog id="liveViewer" class="live-viewer"><div class="submission-heading"><div><p class="eyebrow">Live whiteboard</p><h2 id="liveStudentTitle"></h2><p id="liveStudentMeta"></p></div><form method="dialog"><button aria-label="Close live student preview">Close</button></form></div><canvas id="liveStudentCanvas" aria-label="Live student whiteboard preview"></canvas></dialog>
+<dialog id="liveViewer" class="live-viewer"><div class="submission-heading"><div><p class="eyebrow">Live whiteboard</p><h2 id="liveStudentTitle"></h2><p id="liveStudentMeta"></p></div><form method="dialog"><button aria-label="Close live student preview">Close</button></form></div><div class="submission-controls live-controls"><button id="liveOut" type="button" aria-label="Zoom live board out">−</button><output id="liveZoom" aria-label="Live board zoom">100%</output><button id="liveIn" type="button" aria-label="Zoom live board in">+</button><button id="liveFit" type="button">Fit page</button><button id="liveWidth" type="button">Fit width</button><span class="live-nav-hint">Scroll or drag to pan · Ctrl/⌘ + scroll or pinch to zoom</span></div><div id="liveViewport" tabindex="0" role="region" aria-label="Scrollable live whiteboard; plus and minus zoom, zero fits page"><canvas id="liveStudentCanvas" aria-label="Live student whiteboard preview"></canvas></div></dialog>
 </body></html>

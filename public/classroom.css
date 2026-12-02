@@ -306,3 +306,17 @@ button.tree-card-title{cursor:grab;touch-action:none}
 #liveStudentCanvas{display:block;max-width:100%;height:auto;border:1px solid var(--line);background:#fff;margin:.9rem auto 0}
 #studentCount{font-size:.78rem;margin-top:.15rem}.live-monitor-panel .heading{align-items:flex-start}
 @media(max-width:760px){.student-monitor{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}}
+
+/* Independent camera for the live student inspector. */
+#liveViewer{width:min(1240px,96vw);max-width:96vw;height:92dvh;max-height:96dvh;padding:0;overflow:hidden;border-radius:12px}
+#liveViewer[open]{display:flex;flex-direction:column}
+#liveViewer .submission-heading,#liveViewer .live-controls{flex:none}
+#liveViewer .submission-heading p{color:#d6e4f2;font-size:.75rem;margin:0}
+#liveViewer .live-controls button{min-height:34px;min-width:34px}
+#liveZoom{min-width:46px;text-align:center;font-variant-numeric:tabular-nums;font-weight:700}
+.live-nav-hint{color:var(--muted);margin-left:auto;font-size:11px}
+#liveViewport{flex:1;min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;scrollbar-gutter:stable;padding:12px;background:#e6edf4}
+#liveViewport:focus-visible{outline:2px solid #3183cb;outline-offset:-2px}
+#liveStudentCanvas{display:block;max-width:none;height:auto;margin:0 auto;border:0;box-shadow:0 0 0 1px #cbd7e3;background:#fff;cursor:grab;touch-action:none;user-select:none}
+#liveStudentCanvas.is-panning{cursor:grabbing}
+@media(max-width:600px){.live-nav-hint{margin-left:0;flex-basis:100%}#liveViewer .live-controls button{min-height:40px}}
