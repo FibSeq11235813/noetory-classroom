@@ -244,7 +244,37 @@ function focusBranch(tree, path) {
   return {root, prefix, branchPath: path, stages: tree.stages.slice(path.length), count: root.count};
 }
 
-export function createTreeScene(body, onLayout, onFocus) {
+// A card's size controls its window; the SVG inside has an independent zoom and scroll position.
+function mountTreeViewport(graphic, editable, onChange) {
+  const viewport=document.createElement('div');viewport.className='tree-card-viewport';
+  viewport.append(graphic);
+  const naturalWidth=Number(graphic.getAttribute('width')),naturalHeight=Number(graphic.getAttribute('height'));
+  let state={zoom:1,x:0,y:0},applying=false,raf=0,drag=null,disposed=false;
+  const controls=document.createElement('div');controls.className='tree-zoom-controls';
+  const out=document.createElement('button'),label=document.createElement('output'),plus=document.createElement('button'),fit=document.createElement('button');
+  for(const b of [out,plus,fit])b.type='button';out.textContent='−';out.title='Zoom this tree out';plus.textContent='+';plus.title='Zoom this tree in';fit.textContent='Fit';fit.title='Fit this tree';controls.append(out,label,plus,fit);controls.hidden=!editable;
+  function read(){const x=Math.max(0,viewport.scrollWidth-viewport.clientWidth),y=Math.max(0,viewport.scrollHeight-viewport.clientHeight);return {zoom:state.zoom,x:x?viewport.scrollLeft/x:0,y:y?viewport.scrollTop/y:0};}
+  function publish(){if(!editable||applying||disposed)return;state=read();onChange?.({...state});}
+  function apply(next){state={zoom:Math.min(16,Math.max(.25,Number(next?.zoom)||1)),x:Math.min(1,Math.max(0,Number(next?.x)||0)),y:Math.min(1,Math.max(0,Number(next?.y)||0))};
+    if(!viewport.clientWidth||!viewport.clientHeight)return;
+    applying=true;const scale=Math.min(viewport.clientWidth/naturalWidth,viewport.clientHeight/naturalHeight)*state.zoom;
+    graphic.style.width=Math.max(1,naturalWidth*scale)+'px';graphic.style.height=Math.max(1,naturalHeight*scale)+'px';label.textContent=Math.round(state.zoom*100)+'%';
+    viewport.scrollLeft=state.x*Math.max(0,viewport.scrollWidth-viewport.clientWidth);viewport.scrollTop=state.y*Math.max(0,viewport.scrollHeight-viewport.clientHeight);
+    cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{applying=false;});
+  }
+  function zoomBy(factor){const old=read();apply({zoom:old.zoom*factor,x:old.x||.5,y:old.y||.5});onChange?.({...state});}
+  out.onclick=()=>zoomBy(1/1.35);plus.onclick=()=>zoomBy(1.35);fit.onclick=()=>{apply({zoom:1,x:0,y:0});onChange?.({...state});};
+  viewport.addEventListener('scroll',publish,{passive:true});
+  if(editable){viewport.tabIndex=0;viewport.setAttribute('aria-label','Scrollable tree. Control-wheel to zoom; click a branch to focus.');viewport.addEventListener('wheel',e=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();zoomBy(Math.exp(-e.deltaY*.003));},{passive:false});
+    viewport.addEventListener('pointerdown',e=>{if(e.button!==0||e.target.closest('.tree-branch-focus'))return;drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:viewport.scrollLeft,top:viewport.scrollTop};viewport.setPointerCapture(e.pointerId);viewport.classList.add('dragging');});
+    viewport.addEventListener('pointermove',e=>{if(drag?.id!==e.pointerId)return;viewport.scrollLeft=drag.left-(e.clientX-drag.x);viewport.scrollTop=drag.top-(e.clientY-drag.y);});
+    const stop=()=>{drag=null;viewport.classList.remove('dragging');};viewport.addEventListener('pointerup',stop);viewport.addEventListener('pointercancel',stop);viewport.addEventListener('lostpointercapture',stop);
+  }
+  const observer=new ResizeObserver(()=>apply(state));observer.observe(viewport);
+  return {viewport,controls,apply,dispose(){disposed=true;observer.disconnect();cancelAnimationFrame(raf);}};
+}
+
+export function createTreeScene(body, onLayout, onFocus, onView) {
   const stage = document.createElement('div');
   stage.className = 'tree-diagram-stage';
   const total = document.createElement('strong');
@@ -258,13 +288,14 @@ export function createTreeScene(body, onLayout, onFocus) {
   function render(state) {
     const key = JSON.stringify([state.text, state.mode, state.noRepeats, state.view, state.counts, state.focus]);
     if (key !== contentKey) {
+      for(const card of cards)card.treeViewport?.dispose();
       const diagram = buildTrees(state.text, state.mode, state.noRepeats);
       const selected = state.focus ? [diagram.trees[state.focus.tree]]
         : state.view === 'all' ? diagram.trees : [diagram.trees[Number(state.view)]];
       cards = selected.map((tree, index) => {
         const card = document.createElement('section');
         card.className = 'tree-diagram-card';
-        const editable = onLayout && !state.focus;
+        const editable = !!onLayout && !state.focus;
         const title = document.createElement(editable ? 'button' : 'strong');
         title.className = 'tree-card-title';
         const branch = state.focus?.path.length ? focusBranch(tree, state.focus.path) : tree;
@@ -272,7 +303,10 @@ export function createTreeScene(body, onLayout, onFocus) {
         title.textContent = tree.stages.map(stage => stage.name).join(' + ');
         if (branch.prefix) title.textContent += ' · ' + branch.prefix.join(' → ');
         const graphic = treeGraphic(branch, onFocus && (path => onFocus({tree: treeIndex, path})));
-        card.append(title, graphic);
+        const viewKey=treeIndex+':'+(state.focus?.path||[]).join('.');
+        const view=mountTreeViewport(graphic,!!onView,next=>onView?.(viewKey,next));card.treeViewport=view;card.treeViewKey=viewKey;
+        card.append(title,view.controls,view.viewport);
+        if(editable)title.title='Drag to move this tree';
         if (state.counts) {
           const count = document.createElement('p');
           count.textContent = countLabel(branch);
@@ -315,6 +349,7 @@ export function createTreeScene(body, onLayout, onFocus) {
     cards.forEach((card, index) => {
       card.treeBounds = layout[index];
       setTreeBounds(card, layout[index]);
+      card.treeViewport.apply(state.viewports?.[card.treeViewKey]);
     });
     return layout;
   }
@@ -350,6 +385,7 @@ export function mountTreeDiagram(bar, body) {
   const error = bar.querySelector('[role=status]');
   const fit = bar.querySelector('[data-fit]');
   const layouts = new Map();
+  let viewports = {};
   const back = bar.querySelector('[data-focus-back]');
   let committed;
   let focus = null;
@@ -361,18 +397,18 @@ export function mountTreeDiagram(bar, body) {
     focus = next;
     render();
     back.focus();
-  });
+  }, (key,next)=>{viewports[key]=next;publish();});
 
   function publish() {
     if (!committed) return;
     panel.dataset.treeState = JSON.stringify({
-      ...committed, view: view.value, counts: counts.checked, layout: layouts.get(view.value), fit: fit.checked, focus
+      ...committed, view: view.value, counts: counts.checked, layout: layouts.get(view.value), fit: fit.checked, focus, viewports
     });
   }
 
   function render() {
     const layout = scene.render({
-      ...committed, view: view.value, counts: counts.checked, layout: layouts.get(view.value), focus
+      ...committed, view: view.value, counts: counts.checked, layout: layouts.get(view.value), focus, viewports
     });
     if (!focus) layouts.set(view.value, layout);
     back.hidden = !focus;
@@ -385,7 +421,7 @@ export function mountTreeDiagram(bar, body) {
       const diagram = buildTrees(next.text, next.mode, next.noRepeats);
       committed = next;
       focus = null;
-      layouts.clear();
+      layouts.clear();viewports={};
       view.replaceChildren(...diagram.trees.map((tree, index) =>
         new Option(tree.stages.map(stage => stage.name).join(' + '), String(index))));
       if (diagram.trees.length > 1) {
@@ -412,7 +448,7 @@ export function mountTreeDiagram(bar, body) {
   bar.querySelector('[data-outfit]').onclick = () => preset(outfitGroups, 'stages', true);
   bar.querySelector('[data-arrange]').onclick = () => {
     focus = null;
-    layouts.delete(view.value);
+    layouts.delete(view.value);viewports={};
     render();
   };
   back.onclick = () => {

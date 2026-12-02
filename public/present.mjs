@@ -1,19 +1,24 @@
 import {createClassTimer} from "./class-timer.mjs";
-import {createPresentationTools} from "./presentation-tools.mjs?sync=4";
-import {createWhiteboard,loadPDF} from "./whiteboard.mjs?sync=4";
+import {createPresentationTools} from "./presentation-tools.mjs?sync=8";
+import {createWhiteboard,loadPDF} from "./whiteboard.mjs?sync=8";
 const board=createWhiteboard(document.getElementById("presentationBoard"),{readOnly:true});
 const toolHost=document.createElement("div");document.body.append(toolHost);const tools=createPresentationTools(toolHost,guide=>board.setToolOverlay(guide));
 const timerHost=document.createElement("div");timerHost.className="clean-class-timer";document.body.append(timerHost);const classTimer=createClassTimer(timerHost);
 const name=location.hash.slice(1);
 if(!/^[a-f0-9]{32}$/.test(name))throw new Error("Open the clean screen from your teacher workspace.");
 const channel=new BroadcastChannel("paperdesk-present-"+name);
-let version=0,doc,pendingMarks=[],pendingCrop=null;
+let version=0,doc,pendingMarks=[],pendingCrop=null,sourceKey=null,loading=false;
 channel.onmessage=async({data})=>{
   if(data.type==="timer"){classTimer.sync(data.timer,data.serverTime);return;}
   if(data.type==="tools"){tools.update(data);if(data.children?.length||data.objects?.length||data.tree)document.getElementById("presentationWait").hidden=true;return;}
-  if(data.type==="marks"){pendingMarks=data.marks;pendingCrop=data.crop??null;board.setMarks(pendingMarks);board.setCrop(pendingCrop);return;}
+  if(data.type==="marks"||data.type==="viewport"){
+    if(data.sourceKey!==undefined&&data.sourceKey!==sourceKey)return;
+    pendingCrop=data.crop??null;
+    if(data.type==="marks")pendingMarks=data.marks;
+    if(!loading){if(data.type==="marks")board.setMarks(pendingMarks);board.setCrop(pendingCrop);}return;
+  }
   if(data.type!=="source")return;
-  const current=++version;pendingMarks=data.marks||[];pendingCrop=data.crop??null;
+  const current=++version;sourceKey=data.sourceKey??null;loading=true;pendingMarks=data.marks||[];pendingCrop=data.crop??null;
   let nextDoc;
   try{
     if(data.bytes){
@@ -28,8 +33,8 @@ channel.onmessage=async({data})=>{
     }
     if(current!==version){await nextDoc?.destroy();return;}
     const old=doc;doc=nextDoc;if(old)await old.destroy();
-    board.setMarks(pendingMarks);board.setCrop(pendingCrop);document.title="Paperdesk · "+(data.label||"Clean presentation");document.getElementById("presentationBoard").setAttribute("aria-label",data.label||"Presented page");document.getElementById("presentationWait").hidden=true;board.fit();
-  }catch(error){console.error(error);document.getElementById("presentationWait").textContent="Could not render this page. Present it again from the teacher workspace.";}
+    loading=false;board.setMarks(pendingMarks);board.setCrop(pendingCrop);document.title="Paperdesk · "+(data.label||"Clean presentation");document.getElementById("presentationBoard").setAttribute("aria-label",data.label||"Presented page");document.getElementById("presentationWait").hidden=true;board.fit();
+  }catch(error){if(current!==version)return;loading=false;console.error(error);document.getElementById("presentationWait").textContent="Could not render this page. Present it again from the teacher workspace.";}
 };
 channel.postMessage({type:"ready"});
 document.getElementById("fullscreen").onclick=()=>document.documentElement.requestFullscreen();

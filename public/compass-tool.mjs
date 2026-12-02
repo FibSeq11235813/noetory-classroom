@@ -2,12 +2,11 @@ const TAU=Math.PI*2;
 export function compassHandles(center,radius,angle,scale){
   const c=Math.cos(angle),s=Math.sin(angle),offset=Math.max(32/scale,radius*.32);
   return {pin:center,tip:{x:center.x+c*radius,y:center.y+s*radius},
-    radius:{x:center.x+c*radius*.7-s*32/scale,y:center.y+s*radius*.7+c*32/scale},
     rotate:{x:center.x+c*radius*.5+s*offset,y:center.y+s*radius*.5-c*offset},
     barrel:{x:center.x+c*radius*.825+s*offset*.35,y:center.y+s*radius*.825-c*offset*.35}};
 }
 export function compassHit(handles,point,scale){
-  return ['pin','tip','radius','rotate','barrel'].map(key=>({key,distance:Math.hypot(handles[key].x-point.x,handles[key].y-point.y)})).filter(hit=>hit.distance<=15/scale).sort((a,b)=>a.distance-b.distance)[0]?.key||null;
+  return ['pin','tip','rotate','barrel'].map(key=>({key,distance:Math.hypot(handles[key].x-point.x,handles[key].y-point.y)})).filter(hit=>hit.distance<=15/scale).sort((a,b)=>a.distance-b.distance)[0]?.key||null;
 }
 export function arcStep(previous,current){return Math.atan2(Math.sin(current-previous),Math.cos(current-previous));}
 export function paintCompass(ctx,center,radius,angle,scale,{locked,color,tip}){
@@ -33,11 +32,6 @@ export function paintCompass(ctx,center,radius,angle,scale,{locked,color,tip}){
   ctx.fillStyle=tip==='Pencil'?'#dbc2a0':color;ctx.fill();line(lead,h.tip,2.5,tip==='Pencil'?'#30333b':color);
   line(between(h.rotate,h.tip,.39),between(h.rotate,h.tip,.49),13,'#63778a');
   line(between(h.rotate,h.tip,.40),between(h.rotate,h.tip,.47),10,'#d9e3eb');
-  // Fine-adjustment crossbar and its knurled thumbwheel.
-  const brace=between(h.rotate,h.pin,.62);
-  line(brace,h.radius,3,'#485c6f');line(brace,h.radius,1,'#dbe6ee');
-  disk(h.radius,7,'#8195a6');
-  for(let i=-2;i<=2;i++)line({x:h.radius.x+i*2*u,y:h.radius.y-4*u},{x:h.radius.x+i*2*u,y:h.radius.y+4*u},.8,'#e6eef4');
   // Ribbed turning grip sits above the circular pivot joint.
   const middle=between(h.pin,h.tip,.5),vx=h.rotate.x-middle.x,vy=h.rotate.y-middle.y,vl=Math.hypot(vx,vy)||1;
   const grip={x:h.rotate.x+vx/vl*21*u,y:h.rotate.y+vy/vl*21*u};
@@ -48,7 +42,7 @@ export function paintCompass(ctx,center,radius,angle,scale,{locked,color,tip}){
   ctx.strokeStyle=locked?'#c24145':'#2874b8';ctx.lineWidth=1.5*u;
   ctx.beginPath();ctx.arc(h.pin.x,h.pin.y,5*u,0,TAU);ctx.stroke();
   ctx.font=`${10*u}px system-ui`;ctx.textAlign='center';
-  for(const [key,label] of [['pin',locked?'Pin locked':'Move pin'],['radius','Radius'],['rotate','Rotate'],['tip','Set radius'],['barrel','Draw arc']]){
+  for(const [key,label] of [['pin',locked?'Pin locked':'Move pin'],['rotate','Rotate'],['tip','Set radius'],['barrel','Draw arc']]){
     const p=h[key],y=p.y+(key==='rotate'?-30:19)*u;
     ctx.lineWidth=3*u;ctx.strokeStyle='#fffffff0';ctx.strokeText(label,p.x,y);ctx.fillStyle='#263f54';ctx.fillText(label,p.x,y);
   }

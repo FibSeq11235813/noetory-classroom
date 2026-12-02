@@ -1,1 +1,18 @@
+# Paperdesk Classroom 0.8.0
+
+See [RELEASE-0.8.0.md](RELEASE-0.8.0.md) for the consolidated update, controls, verification and rollout notes.
+
 # paperdesk-classroom
+
+## Live student monitoring
+
+This build adds teacher-side live student monitoring without removing the newer classroom features in this branch.
+
+- Students register a persistent per-room browser identity when they join.
+- The Class panel shows joined students with Connected / Idle / Disconnected presence.
+- Student whiteboard work syncs after edits and is rendered as live thumbnails for the teacher.
+- Graph work is represented by a lightweight JPEG preview.
+- Clicking a student opens a larger live preview; disconnected students remain visible with their last known work until the room ends.
+- Teacher monitoring endpoints require the teacher token; student heartbeat updates require the student's private participant token.
+
+The live monitor polls the existing HTTP API rather than introducing a second transport layer. Work is versioned, so the teacher fetches a student's full board only when that student's work changes.

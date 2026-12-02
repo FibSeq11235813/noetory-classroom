@@ -1,11 +1,11 @@
-import {mountTreeDiagram} from "./tree-diagram.mjs?sync=4";
+import {mountTreeDiagram} from "./tree-diagram.mjs?sync=8";
 import {createCoinWidget} from "./coin-3d.mjs?renderer=3";
 import {createDiceWidget} from "./dice-3d.mjs?renderer=3";
 import {iconButton} from "./ui-icons.mjs";
 import {TOOL_CATALOG,WIDGET_TOOLS,defaultToolPolicy} from './tool-policy.mjs';
-import {randomUnit,randomNumbers,wheelSectors,weightedPick} from './random-tools.mjs';
+import {randomUnit,randomNumbers,randomNumberSets,alphabeticalNames,wheelSectors,weightedPick} from './random-tools.mjs';
 const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-export function createFloatingTools(root,{onWidgetSelected=()=>{}}={}){
+export function createFloatingTools(root,{onWidgetSelected=()=>{},onPlaceText=()=>{}}={}){
  root.classList.add('floating-tools-host');
  const layer=document.createElement('div');layer.className='floating-tool-layer';root.append(layer);
  const launch=document.createElement('button');launch.className='widget-launch';launch.textContent='✦ Classroom tools';root.querySelector('.board-footer').append(launch);
@@ -44,6 +44,18 @@ export function createFloatingTools(root,{onWidgetSelected=()=>{}}={}){
   const bar=document.createElement('div');bar.className='widget-settings-toolbar actions';bars.set(key,bar);root.querySelector('.board-tools').append(bar);
   const widget=panel(key,TOOL_CATALOG[key]),body=widget.body;
   if(key==='tree'){mountTreeDiagram(bar,body);return;}
+  if(key==='alphabet'||key==='random'){
+   widget.box.classList.add('generated-list-widget');
+   bar.innerHTML=key==='alphabet'?`<label>Names <input type="number" min="1" max="26" value="12" data-count></label><button type="button" data-generate>Generate names</button>`:`<label>Count <input type="number" min="1" max="100" value="5" data-count></label><label>Min <input type="number" value="1" data-min></label><label>Max <input type="number" value="100" data-max></label><label>Type <select data-type><option value="integer">Integers</option><option value="even">Even</option><option value="odd">Odd</option><option value="prime">Primes</option><option value="decimal">Decimals</option></select></label><label><input type="checkbox" data-unique> Unique</label><button type="button" data-generate>Generate numbers</button><details class="number-sets"><summary>Individual sets</summary><label>One set per line: count, min, max, type, unique<textarea data-sets placeholder="2, 1, 10, integer, true&#10;1, 20, 40, even"></textarea></label><button type="button" data-generate-sets>Generate sets</button></details>`;
+   const controls=document.createElement('div');controls.className='generated-list-controls';controls.innerHTML='<button type="button" data-place>Place on whiteboard</button><label>Text size <input type="number" data-size min="8" max="80" value="24"></label><p class="widget-error" role="status"></p>';bar.append(controls);
+   const result=document.createElement('div');result.className='generated-list-result';result.setAttribute('aria-live','polite');body.append(result);let lines=[];
+   const field=key=>bar.querySelector(`[data-${key}]`);const show=next=>{lines=next.map(String);result.replaceChildren(...lines.map(line=>{const el=document.createElement('div');el.textContent=line;return el;}));field('place').disabled=!lines.length;};
+   const run=fn=>{try{show(fn());bar.querySelector('[role=status]').textContent='';}catch(e){bar.querySelector('[role=status]').textContent=e.message;}};
+   field('generate').onclick=()=>run(()=>key==='alphabet'?alphabeticalNames(+field('count').value):randomNumbers({count:+field('count').value,min:+field('min').value,max:+field('max').value,type:field('type').value,unique:field('unique').checked}));
+   if(key==='random')field('generate-sets').onclick=()=>run(()=>randomNumberSets(field('sets').value).flat());
+   field('place').onclick=async()=>{if(!lines.length)return;try{await onPlaceText(lines.join('\n'),{size:+field('size').value,color:'#174a87'});widget.box.hidden=true;bar.hidden=true;}catch(e){bar.querySelector('[role=status]').textContent=e.message;}};
+   field('generate').click();return;
+  }
   const forms={random:'<label>Minimum <input name="min" type="number" value="1"></label><label>Maximum <input name="max" type="number" value="100"></label><label>How many <input name="count" type="number" min="1" max="100" value="1"></label><label>Type <select name="type"><option value="integer">Integers</option><option value="even">Even integers</option><option value="odd">Odd integers</option><option value="prime">Primes</option><option value="decimal">Decimals (2 places)</option></select></label><label><input name="unique" type="checkbox"> No repeats</label><div class="widget-result"></div><button data-run>Generate</button>',
    spinner:'<label>Sectors <input name="count" type="number" min="2" max="40" value="6"></label><label><input name="weighted" type="checkbox"> Custom weights</label><label>Labels (optional, one per line)<textarea name="labels" placeholder="Red:2&#10;Blue:1&#10;Green:1"></textarea></label><small>Blank labels use numbered sectors. With custom weights, Label:2 is twice as likely as Label:1.</small><div class="wheel-wrap"><div class="spinner-wheel"></div><span class="wheel-pointer">▼</span></div><div class="wheel-key"></div><div class="widget-result"></div><button data-preview>Update wheel</button><button data-run>Spin</button>',
    names:'<label>Names or prompts (one per line)<textarea name="names" placeholder="Alex&#10;Sam&#10;Jordan"></textarea></label><label><input name="remove" type="checkbox"> Remove after picking</label><div class="widget-result"></div><button data-run>Pick one</button>',

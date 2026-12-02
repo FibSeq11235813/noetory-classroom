@@ -1,4 +1,5 @@
-import {createFloatingTools} from "./floating-tools.mjs?sync=4";
+import {textImage} from "./text-object.mjs";
+import {createFloatingTools} from "./floating-tools.mjs?sync=8";
 import {TOOL_CATALOG,defaultToolPolicy} from "./tool-policy.mjs";
 import {snapGeometry} from "./geometry-snap.mjs";
 import {compassHandles,compassHit,arcStep,paintCompass} from "./compass-tool.mjs";
@@ -10,7 +11,7 @@ import {paintMark,saveAnnotation,loadMarkImages,polar,direction,distance,clamp} 
 import {contactPoint,appendContact,finishContact} from "./tablet-input.mjs";
 import {bindPointerInput,defaultInputMode} from "./pointer-input.mjs";
 import {attachInputCheck} from "./input-check.mjs";
-import {normalizeFrame,adjustFrame} from "./presentation-frame.mjs";
+import {normalizeFrame,adjustFrame,visiblePageFrame} from "./presentation-frame.mjs";
 let activeInkBoard=null;
 export function historyShortcut(event){
   if(event.defaultPrevented||event.isComposing||event.altKey||!(event.ctrlKey||event.metaKey))return null;
@@ -37,13 +38,13 @@ export function bytesToBase64(bytes){
   for(let offset=0;offset<bytes.length;offset+=32768)value+=String.fromCharCode(...bytes.subarray(offset,offset+32768));
   return btoa(value);
 }
-export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropChange=()=>{},classTimer=false,readOnly=false,autoFitOnResize=readOnly,teacher=false}={}){
+export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropChange=()=>{},onViewportChange=()=>{},onManualFrame=()=>{},classTimer=false,readOnly=false,autoFitOnResize=readOnly,teacher=false}={}){
   root.classList.add("whiteboard-workspace");
   root.innerHTML=`
     <div class="board-tools" ${readOnly?"hidden":""}>
       <div class="actions tool-rail" role="toolbar" aria-label="Drawing tools">
         <button data-ink-tool="select">Select and move</button><button data-ink-tool="pen" aria-pressed="true">Pen</button><button data-ink-tool="highlighter">Highlighter</button><button data-ink-tool="eraser">Eraser</button>
-        <button data-ink-tool="point">Point</button><button data-ink-tool="line">Line</button><button data-ink-tool="rect">Rectangle</button><button data-ink-tool="ellipse">Ellipse</button>
+        <button data-ink-tool="point">Point</button><button data-ink-tool="text">Text</button><button data-ink-tool="line">Line</button><button data-ink-tool="rect">Rectangle</button><button data-ink-tool="ellipse">Ellipse</button>
         <button data-ink-tool="protractor">Protractor</button><button data-ink-tool="compass">Compass</button><button data-ink-tool="pan">Pan</button><button data-ink-tool="zoom" title="Alt + drag also zooms to a rectangle">Zoom box</button>
       </div>
       <div class="actions">
@@ -60,6 +61,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
         <button class="board-timer-toggle">Timer</button>
         <button class="frame-toggle" aria-pressed="false" ${teacher?"":"hidden"}>Adjust clean-screen frame</button><button class="frame-standard" hidden>Standard slide view</button><button class="frame-reset" ${teacher?"":"hidden"}>Full page on clean screen</button>
       </div>
+      <div class="text-tools actions" hidden><label>Text <textarea class="text-value" rows="2" placeholder="Type text, then click on the page"></textarea></label><label>Size <input class="text-size" type="number" min="6" max="100" value="24"></label><label>Align <select class="text-align"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label><span>Click the page to place text. Select tool moves or resizes it.</span></div>
       <div class="geometry-tools actions" hidden><span class="geometry-help"></span><label>Radius <input class="guide-radius" type="number" min="10" max="1000" value="100"></label><label class="rotation-label">Rotation ° <input class="guide-rotation" type="number" value="0"></label><label class="ray-label"><input class="guide-ray" type="checkbox">Draw ray</label><span class="compass-controls actions"><button class="compass-lock" aria-pressed="false">Lock pin</button><button class="compass-place">Place pin</button><label>Tip <select class="compass-tip"><option value="pencil">Pencil</option><option value="marker">Marker</option><option value="highlighter">Highlighter</option></select></label></span><button class="guide-circle">Draw full circle</button><output class="guide-angle"></output></div>
     </div>
     <div class="board-timer actions" hidden><strong class="timer-readout">05:00</strong><select class="timer-mode" aria-label="Timer mode"><option>Countdown</option><option>Stopwatch</option></select><label class="timer-minutes-label">Minutes <input class="timer-minutes" type="number" min=".1" max="180" value="5"></label><button class="timer-start">Start</button><button class="timer-reset">Reset</button></div>
@@ -80,8 +82,8 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
   settingsRow.append(advanced);
   const footer=find(".board-tools").children[1];footer.classList.add("board-footer");footer.hidden=readOnly;
   boardStage.after(footer);
-  const floating=readOnly?null:createFloatingTools(root,{onWidgetSelected:()=>{
-    settingsRow.hidden=true;find(".geometry-tools").hidden=true;
+  const floating=readOnly?null:createFloatingTools(root,{onPlaceText:async(value,opts)=>{if(!source)throw new Error("Open a PDF or slide before placing text.");const obj=textImage(value,opts);await loadMarkImages([{kind:"image",image:obj.image}]);cancel();pendingSnippet={image:obj.image,ratio:obj.ratio,width:obj.width};status("Click the page to place the generated list, or drag to size it.");},onWidgetSelected:()=>{
+    settingsRow.hidden=true;find(".geometry-tools").hidden=true;find(".text-tools").hidden=true;
   }});
   let allowedTools=defaultToolPolicy();
   const clipElement=find(".native-clip"),frameElement=find(".presentation-frame");
@@ -124,6 +126,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
   }
   function geometry(){
     find(".line-arrows-label").hidden=tool!=="line";
+    find(".text-tools").hidden=tool!=="text";
     const active=["compass","protractor"].includes(tool);
     find(".geometry-tools").hidden=!active;
     find(".geometry-help").textContent=tool==="compass"?"Place the pin. Drag the tip to set the radius (snaps to points). Rotate aims without ink; drag the pencil barrel to draw. Width sets the ink thickness.":"Place the center, rotate the baseline, and drag near an edge to measure.";
@@ -131,7 +134,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     find(".guide-circle").hidden=find(".compass-controls").hidden=tool!=="compass";
   }
   const presets={pen:{color:"#174a87",width:.5,opacity:100},highlighter:{color:"#ffdd3e",width:.5,opacity:32},shape:{color:"#174a87",width:.5,opacity:100},eraser:{color:"#174a87",width:25,opacity:100}};
-  for(const name of ["line","rect","ellipse","compass","protractor","pan","zoom","select","point"])presets[name]={...presets.shape};
+  for(const name of ["line","rect","ellipse","compass","protractor","pan","zoom","select","point","text"])presets[name]={...presets.shape};
   const presetKey=value=>value;
   function choose(next){
     if(!allowedTools[next])return;
@@ -220,6 +223,13 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     context.font="600 14px system-ui";context.fillText("SCRATCH SPACE",12,originalHeight+22);context.restore();
   }
   function scheduleRender(){clearTimeout(renderTimer);renderTimer=setTimeout(()=>void render(),55);}
+  function getVisibleFrame(){
+    if(!source||!viewport.clientWidth||!viewport.clientHeight)return null;
+    const bounds=viewport.getBoundingClientRect(),pageBounds=pageElement.getBoundingClientRect();
+    return visiblePageFrame(pageBounds,{left:bounds.left+viewport.clientLeft,top:bounds.top+viewport.clientTop,width:viewport.clientWidth,height:viewport.clientHeight},originalHeight);
+  }
+  let viewFrameRequest=0;
+  function notifyViewport(){if(!teacher||viewFrameRequest)return;viewFrameRequest=requestAnimationFrame(()=>{viewFrameRequest=0;onViewportChange(getVisibleFrame());});}
   function layout(nextZoom=zoom,anchor=null){
     if(!source||!viewport.clientWidth)return;
     cancel();
@@ -236,14 +246,14 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
       viewport.scrollLeft=(viewport.scrollLeft+anchor.x-16)*scale/oldScale-anchor.x+16;
       viewport.scrollTop=(viewport.scrollTop+anchor.y-16)*scale/oldScale-anchor.y+16;
     }
-    renderedTile=null;void render();
+    renderedTile=null;void render();notifyViewport();
   }
   function fit(mode="page"){
     if(!source||!viewport.clientWidth)return;
     const width=Math.max(80,viewport.clientWidth-32),height=Math.max(80,viewport.clientHeight-32);
     const region=readOnly&&crop?crop:{width:1000,height:visibleHeight()};
     const value=readOnly?Math.min(width/region.width,height/region.height)/(width/1000):(mode==="width"?1:Math.min(1,height/(visibleHeight()*width/1000)));
-    layout(value);viewport.scrollTo(0,0);
+    layout(value);viewport.scrollTo(0,0);notifyViewport();
   }
   function zoomToRegion(region){
     const nextScale=Math.min((viewport.clientWidth-32)/region.width,(viewport.clientHeight-32)/region.height);
@@ -254,7 +264,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
   }
   find(".frame-standard").onclick=()=>{
     if(!standardCrop)return;
-    cancel();crop={...standardCrop};editingFrame=false;positionFrame();cropChanged();zoomToRegion(crop);changed();
+    onManualFrame();cancel();crop={...standardCrop};editingFrame=false;positionFrame();cropChanged();zoomToRegion(crop);changed();
     status("Standard slide area selected for this PDF and the clean screen.");
   };
   function positionFrame(){
@@ -266,11 +276,11 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
   }
   find(".frame-toggle").onclick=()=>{
     if(!source){status("Open a page first.");return;}
-    cancel();editingFrame=!editingFrame;
+    onManualFrame();cancel();editingFrame=!editingFrame;
     if(editingFrame&&!crop)crop={x:100,y:originalHeight*.15,width:800,height:originalHeight*.7};
     positionFrame();positionEraser();cropChanged();changed();status(editingFrame?"Move the frame by dragging inside it. Drag a corner to resize. Only the framed area appears on the clean screen.":"Frame hidden. The clean screen keeps the selected area.");
   };
-  find(".frame-reset").onclick=()=>{crop=null;editingFrame=false;positionFrame();positionEraser();cropChanged();changed();status("The clean screen now shows the full page.");};
+  find(".frame-reset").onclick=()=>{onManualFrame();crop=null;editingFrame=false;positionFrame();positionEraser();cropChanged();changed();status("The clean screen now shows the full page.");};
   const frameCallbacks={
     start:event=>{
       if(!crop||!editingFrame)return false;
@@ -388,6 +398,15 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     box.style.left=Math.min(a.x,b.x)*scale+"px";box.style.top=Math.min(a.y,b.y)*scale+"px";
     box.style.width=Math.abs(b.x-a.x)*scale+"px";box.style.height=Math.abs(b.y-a.y)*scale+"px";
   }
+  function previewSnap(event){
+    if(readOnly||!source||gesture||pendingSnippet||!allowedTools[tool]||!["line","point","compass"].includes(tool)||event.buttons)return;
+    const at=point(event);if(!at)return;const previous=snapIndicator;const result=find(".object-snap").checked?snapGeometry(at,marks,12/scale):{target:false};
+    snapIndicator=result.target?result.point:null;
+    if(previous?.x!==snapIndicator?.x||previous?.y!==snapIndicator?.y)redraw();
+  }
+  inkCanvas.addEventListener("pointermove",event=>{if(event.pointerType!=="touch")previewSnap(event);});
+  inkCanvas.addEventListener("mousemove",event=>{if(inputMode==="mouse")previewSnap(event);});
+  inkCanvas.addEventListener("pointerleave",()=>{if(!gesture&&snapIndicator){snapIndicator=null;redraw();}});
   function startPointer(event){
     if((readOnly&&!selectionCallback)||!source||!readOnly&&!allowedTools[tool])return false;
     event.preventDefault();
@@ -403,9 +422,17 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     if(selectionCallback||event.altKey||tool==="zoom"){
       gesture.zoomBox=true;gesture.end=at;showZoomBox(at,at);
     }else if(pendingSnippet){
-      const width=Math.min(250,1000-at.x,(visibleHeight()-at.y)*pendingSnippet.ratio);
+      const width=Math.min(pendingSnippet.width||250,1000-at.x,(visibleHeight()-at.y)*pendingSnippet.ratio);
       if(width<1){gesture=null;return false;}
       gesture.snippet=true;draft={kind:"image",image:pendingSnippet.image,points:[at,{x:at.x+width,y:at.y+width/pendingSnippet.ratio}],width:1,opacity:1};
+    }else if(tool==="text"){
+      const value=find(".text-value").value.trim();gesture=null;
+      if(!value){status("Type the text above, then click where it should go.");find(".text-value").focus();return false;}
+      const obj=textImage(value,{size:+find(".text-size").value,color:find(".ink-color").value,align:find(".text-align").value}),activeSource=source;
+      const factor=Math.min(1,(1000-at.x)/obj.width,(visibleHeight()-at.y)/obj.height);
+      if(factor<=0)return false;
+      const mark={kind:"image",image:obj.image,points:[at,{x:at.x+obj.width*factor,y:at.y+obj.height*factor}],width:1,opacity:1};
+      void loadMarkImages([mark]).then(()=>{if(source!==activeSource)return;edit([...marks,mark]);status("Text placed. Use Select to move or resize it.");}).catch(()=>status("Could not create text."));return false;
     }else if(tool==="select"){
       const selected=liveSelection(),bounds=selectionBounds(selected),corners=bounds?selectionCorners(bounds):[];
       const handle=corners.findIndex(corner=>Math.hypot(corner.x-at.x,corner.y-at.y)<=14/scale);
@@ -473,7 +500,6 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     if(active.compassHandle){
       const angle=direction(active.center,at);
       if(active.compassHandle==="pin")guide=snapPoint({x:active.center.x+at.x-active.start.x,y:active.center.y+at.y-active.start.y});
-      else if(active.compassHandle==="radius")find(".guide-radius").value=clamp(active.compassRadius+((at.x-active.start.x)*Math.cos(active.originalAngle)+(at.y-active.start.y)*Math.sin(active.originalAngle))/.7,10,1000).toFixed(1);
       else if(active.compassHandle==="tip"){
         const target=snapPoint(at,false),r=distance(active.center,target);
         if(r>=10&&r<=1000){find(".guide-radius").value=r;compassAngle=direction(active.center,target);}
@@ -688,7 +714,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
   find(".board-fit").onclick=()=>{fit();changed();};find(".board-width").onclick=()=>{fit("width");changed();};
   find(".board-scratch").onchange=()=>{layout();changed();};
   window.addEventListener("keydown",event=>{if(event.key==="Escape"&&(gesture?.zoomBox||selectionCallback||pendingSnippet)){event.preventDefault();selectionCallback=null;pendingSnippet=null;cancel();}});
-  viewport.onscroll=scheduleRender;
+  viewport.onscroll=()=>{scheduleRender();notifyViewport();};
   viewport.addEventListener("wheel",event=>{
     if(!event.ctrlKey||readOnly)return;
     event.preventDefault();const rect=viewport.getBoundingClientRect();
@@ -726,7 +752,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     originalHeight=page?page.getViewport({scale:1}).height/page.getViewport({scale:1}).width*1000:next.image.naturalHeight/next.image.naturalWidth*1000;
     logicalHeight=originalHeight+Math.max(220,430);
     initialRegion=normalizeFrame(view.initialRegion,originalHeight);
-    crop=normalizeFrame(view.crop,originalHeight);standardCrop=normalizeFrame(view.defaultCrop,originalHeight);
+    crop=normalizeFrame(view.crop,originalHeight,readOnly?.01:40);standardCrop=normalizeFrame(view.defaultCrop,originalHeight);
     find(".frame-standard").hidden=!teacher||!standardCrop;
     editingFrame=false;positionFrame();
     marks=Array.isArray(initial)?initial.map(mark=>mark.kind?clone(mark):{
@@ -789,7 +815,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
       for(const b of root.querySelectorAll("[data-ink-tool]"))b.hidden=!allowedTools[b.dataset.inkTool];
       if(!allowedTools[tool]){
         cancel();const fallback=["pen","pan","select","zoom"].find(key=>allowedTools[key]);
-        if(fallback)choose(fallback);else {settingsRow.hidden=true;find(".geometry-tools").hidden=true;}
+        if(fallback)choose(fallback);else {settingsRow.hidden=true;find(".geometry-tools").hidden=true;find(".text-tools").hidden=true;}
       }
     },
     zoomBy:factor=>layout(zoom*factor,{x:viewport.clientWidth/2,y:viewport.clientHeight/2}),
@@ -799,8 +825,10 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     placeSnippet:async(image,ratio)=>{if(!source)throw new Error("Open a teacher PDF first.");await loadMarkImages([{kind:"image",image}]);cancel();pendingSnippet={image,ratio};status("Click or drag on your page to place the snippet; drag farther right for a larger copy.");},
     snapshotRegion,fitDefaultView:()=>{if(initialRegion)zoomToRegion(initialRegion);else fit();},snapshot,nativePDF,getMarks:()=>clone(marks),
     setMarks:value=>{marks=clone(value);void loadMarkImages(marks).then(redraw).catch(console.error);redraw();},
-    getCrop:()=>clone(crop),
-    setCrop:value=>{const next=normalizeFrame(value,originalHeight);if(JSON.stringify(crop)===JSON.stringify(next))return;crop=next;if(readOnly)fit();else positionFrame();},
+    getCrop:()=>clone(crop),getVisibleFrame,isEditingFrame:()=>editingFrame,
+    setManualFrame:value=>{crop=normalizeFrame(value,originalHeight);positionFrame();},
+    exitFrameEdit:()=>{editingFrame=false;positionFrame();positionEraser();},
+    setCrop:value=>{const next=normalizeFrame(value,originalHeight,readOnly?.01:40);if(JSON.stringify(crop)===JSON.stringify(next))return;crop=next;if(readOnly)fit();else positionFrame();},
     getDisplayMarks:()=>clone(draft&&!draft.guideOnly?[...marks,draft]:marks),
     presentation:()=>source?{bytes:source.bytes,pageNumber:source.pageNumber,image:source.image?.src,marks:clone(marks),height:originalHeight,crop:clone(crop)}:null,
     getSource:()=>source,status,

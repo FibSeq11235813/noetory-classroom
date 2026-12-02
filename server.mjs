@@ -47,6 +47,8 @@ if(!db.prepare("PRAGMA table_info(slides)").all().some(column=>column.name==="pd
 if(!db.prepare("PRAGMA table_info(submissions)").all().some(column=>column.name==="work"))db.exec("ALTER TABLE submissions ADD COLUMN work TEXT");
 if(!db.prepare("PRAGMA table_info(rooms)").all().some(column=>column.name==="timer"))db.exec("ALTER TABLE rooms ADD COLUMN timer TEXT");
 if(!db.prepare("PRAGMA table_info(rooms)").all().some(column=>column.name==="tools"))db.exec("ALTER TABLE rooms ADD COLUMN tools TEXT");
+for(const [column,type] of [['participant_id','TEXT'],['rating','TEXT'],['comment','TEXT'],['feedback_time','INTEGER']])if(!db.prepare('PRAGMA table_info(submissions)').all().some(c=>c.name===column))db.exec(`ALTER TABLE submissions ADD COLUMN ${column} ${type}`);
+if(!db.prepare('PRAGMA table_info(students)').all().some(c=>c.name==='activity_kind'))db.exec("ALTER TABLE students ADD COLUMN activity_kind TEXT NOT NULL DEFAULT 'joined'");
 const query=Object.fromEntries(Object.entries({
   room:"SELECT * FROM rooms WHERE code=?",
   create:"INSERT INTO rooms(code,title,teacher_hash) VALUES(?,?,?)",
@@ -54,10 +56,10 @@ const query=Object.fromEntries(Object.entries({
   slides:"SELECT id,label,graph,CASE WHEN pdf IS NOT NULL THEN 1 ELSE 0 END AS native FROM slides WHERE room=? ORDER BY id",
   addSlide:"INSERT INTO slides(room,label,image,graph,pdf) VALUES(?,?,?,?,?)",
   slide:"SELECT image,pdf FROM slides WHERE room=? AND id=?",
-  submissions:"SELECT id,slide,name,time FROM submissions WHERE room=? ORDER BY id DESC",
-  addSubmission:"INSERT INTO submissions(room,slide,name,time,image,work) VALUES(?,?,?,?,?,?)",
+  submissions:"SELECT id,slide,name,time,participant_id,rating,comment,feedback_time FROM submissions WHERE room=? ORDER BY id DESC",
+  addSubmission:"INSERT INTO submissions(room,slide,name,time,image,work,participant_id) VALUES(?,?,?,?,?,?,?)",
   submission:"SELECT image,slide,work FROM submissions WHERE room=? AND id=?",
-  students:"SELECT id,name,joined,last_seen,last_activity,current_slide,work_version FROM students WHERE room=? ORDER BY joined",
+  students:"SELECT id,name,joined,last_seen,last_activity,current_slide,work_version,activity_kind FROM students WHERE room=? ORDER BY joined",
   student:"SELECT * FROM students WHERE room=? AND id=?",
   addStudent:"INSERT INTO students(id,room,name,student_hash,joined,last_seen,last_activity,current_slide,work_version,board_json) VALUES(?,?,?,?,?,?,?,?,0,'{}')",
   heartbeat:"UPDATE students SET last_seen=?, current_slide=? WHERE room=? AND id=?",
@@ -154,7 +156,7 @@ async function api(req,res,path) {
     return send(res,201,{code,title,token});
   }
 
-  const studentMatch=/^\/api\/rooms\/([a-z0-9]{4}|[a-f0-9]{12})\/students(?:\/([a-f0-9]{24})(?:\/(heartbeat|work))?)?$/i.exec(path);
+  const studentMatch=/^\/api\/rooms\/([a-z0-9]{4}|[a-f0-9]{12})\/students(?:\/([a-f0-9]{24})(?:\/(heartbeat|work|feedback))?)?$/i.exec(path);
   if(studentMatch) {
     const [,rawCode,studentId,action]=studentMatch;
     const code=rawCode.toLowerCase();
@@ -190,6 +192,10 @@ async function api(req,res,path) {
         lastSeen:row.last_seen,lastActivity:row.last_activity,board,serverTime:Date.now()});
     }
 
+    if(method==="GET" && studentId && action==="feedback"){
+      if(!studentAuthorized(req,student))fail(403,"Student access is required.");
+      return send(res,200,{feedback:db.prepare("SELECT id,slide,time,rating,comment,feedback_time FROM submissions WHERE room=? AND participant_id=? AND feedback_time IS NOT NULL ORDER BY feedback_time DESC").all(code,studentId)});
+    }
     if(method==="POST" && studentId && action==="heartbeat") {
       if(!studentAuthorized(req,student)) fail(403,"Student access is required.");
       const body=await json(req,5_500_000);
@@ -197,10 +203,18 @@ async function api(req,res,path) {
       const slide=body.currentSlide===null||body.currentSlide===undefined?null:Number(body.currentSlide);
       if(slide!==null && (!Number.isSafeInteger(slide)||!query.slide.get(code,slide))) fail(404,"Slide is unavailable.");
       const now=Date.now();
+      if(body.activity!==undefined&&!['none','writing','graph','navigating','interacting','shared'].includes(body.activity))fail(400,"Invalid activity type.");
       if(body.board!==undefined){
         query.heartbeatWork.run(now,now,slide,studentBoardJson(body.board),code,studentId);
       } else {
         query.heartbeat.run(now,slide,code,studentId);
+      }
+      // New clients distinguish actual interaction from uploading a board or joining.
+      if(body.activity!==undefined){
+        const allowed=['writing','graph','navigating','interacting','shared'];
+        if(body.activity==='none'){if(body.board!==undefined)db.prepare('UPDATE students SET last_activity=? WHERE room=? AND id=?').run(student.last_activity,code,studentId);}
+        else if(allowed.includes(body.activity))db.prepare('UPDATE students SET last_activity=?,activity_kind=? WHERE room=? AND id=?').run(now,body.activity,code,studentId);
+        else fail(400,'Invalid activity type.');
       }
       const updated=query.student.get(code,studentId);
       return send(res,200,{seen:true,workVersion:updated.work_version,serverTime:now});
@@ -265,7 +279,9 @@ async function api(req,res,path) {
     if (!body || typeof body!=="object") fail(400,"Invalid request.");
     if(!Number.isSafeInteger(body.slide) || !query.slide.get(code,body.slide)) fail(404,"Slide is unavailable.");
     if(query.submissions.all(code).length>=500) fail(409,"This room already has 500 submissions.");
-    const name=label(body.name,50,"Student");
+    let participant=null;
+    if(body.participantId!==undefined){if(typeof body.participantId!=='string')fail(400,'Invalid student session.');participant=query.student.get(code,body.participantId);if(!studentAuthorized(req,participant))fail(403,'Student access is required.');}
+    const name=participant?participant.name:label(body.name,50,"Student");
     let work=null;
     if(body.work!==undefined){
       const value=body.work;
@@ -276,7 +292,7 @@ async function api(req,res,path) {
         if(!Array.isArray(value.marks)||value.marks.length>3000)fail(400,"Invalid annotations.");
         let totalPoints=0;
         for(const mark of value.marks){
-          if(!mark||!["pen","highlighter","line","rect","ellipse","arc","path","image"].includes(mark.kind)||!Array.isArray(mark.points)||!mark.points.length)fail(400,"Invalid annotation.");
+          if(!mark||!["pen","highlighter","line","rect","ellipse","arc","path","image","point"].includes(mark.kind)||!Array.isArray(mark.points)||!mark.points.length)fail(400,"Invalid annotation.");
           if(["line","rect","ellipse","image"].includes(mark.kind)&&mark.points.length!==2)fail(400,"Invalid shape points.");
           totalPoints+=mark.points.length;
           if(totalPoints>100000||mark.points.some(p=>!p||!Number.isFinite(p.x)||!Number.isFinite(p.y)||Math.abs(p.x)>100000||Math.abs(p.y)>100000))fail(400,"Invalid annotation points.");
@@ -287,8 +303,14 @@ async function api(req,res,path) {
       }
       work=encoded;
     }
-    query.addSubmission.run(code,body.slide,name,Date.now(),jpeg(body.image),work);
-    return send(res,201,{shared:true});
+    const result=query.addSubmission.run(code,body.slide,name,Date.now(),jpeg(body.image),work,participant?.id||null);
+    return send(res,201,{shared:true,id:Number(result.lastInsertRowid)});
+  }
+  if(section==="submissions" && method==="PATCH" && id && !format){
+    if(!teacher)fail(403,'Teacher access is required.');const item=db.prepare('SELECT participant_id FROM submissions WHERE room=? AND id=?').get(code,Number(id));if(!item)fail(404,'Submission was not found.');
+    const body=await json(req,8000);if(!body||!['','up','down'].includes(body.rating)||typeof body.comment!=='string'||body.comment.length>1000)fail(400,'Invalid feedback.');
+    const time=Date.now();db.prepare('UPDATE submissions SET rating=?,comment=?,feedback_time=? WHERE room=? AND id=?').run(body.rating,body.comment.trim(),time,code,Number(id));
+    return send(res,200,{saved:true,delivered:!!item.participant_id});
   }
   if(section==="submissions" && method==="GET") {
     if(!teacher) fail(403,"Teacher access is required.");

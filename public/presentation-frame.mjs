@@ -1,8 +1,8 @@
 const clamp=(value,min,max)=>Math.min(max,Math.max(min,value));
-export function normalizeFrame(value,height){
+export function normalizeFrame(value,height,minSize=40){
   if(!value || ![value.x,value.y,value.width,value.height].every(Number.isFinite))return null;
-  const width=clamp(value.width,Math.min(40,1000),1000);
-  const frameHeight=clamp(value.height,Math.min(40,height),height);
+  const width=clamp(value.width,Math.min(minSize,1000),1000);
+  const frameHeight=clamp(value.height,Math.min(minSize,height),height);
   return {x:clamp(value.x,0,1000-width),y:clamp(value.y,0,height-frameHeight),width,height:frameHeight};
 }
 export function adjustFrame(frame,action,dx,dy,height){
@@ -28,4 +28,15 @@ export function frameForPage(saved,height){
 export function standardSlideFrame(width,height){
   if(Math.abs(width-1728)>17.28||Math.abs(height-864)>8.64)return null;
   return {x:15,y:0,width:390,height:208};
+}
+
+// The intersection of the teacher's actual viewport and page, in PDF coordinates.
+// Use rectangles rather than scroll offsets to handle padding, scrollbars and centering.
+export function visiblePageFrame(page,viewport,height){
+  if(!page||!viewport||!Number.isFinite(height)||height<=0||page.width<=0||page.height<=0)return null;
+  const left=Math.max(page.left,viewport.left),top=Math.max(page.top,viewport.top);
+  const right=Math.min(page.left+page.width,viewport.left+viewport.width),bottom=Math.min(page.top+page.height,viewport.top+viewport.height);
+  if(right<=left||bottom<=top)return null;
+  const round=value=>Math.round(value*100)/100;
+  return normalizeFrame({x:round((left-page.left)*1000/page.width),y:round((top-page.top)*height/page.height),width:round((right-left)*1000/page.width),height:round((bottom-top)*height/page.height)},height,.01);
 }

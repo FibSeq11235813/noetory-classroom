@@ -1,4 +1,4 @@
-import {createTreeScene} from "./tree-diagram.mjs?sync=4";
+import {createTreeScene} from "./tree-diagram.mjs?sync=8";
 import {captureSharedObjects,createSharedObjectRenderer} from "./presentation-objects.mjs";
 import {remainingMotion} from "./tool-animation.mjs";
 const HTML_TAGS=new Set(['div','section','span','strong','small','p','output','i','img']);

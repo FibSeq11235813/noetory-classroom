@@ -3,7 +3,7 @@ const colors=["#205db2","#c43459","#13816b","#9851b3","#d87818","#243b53"];
 const defaultState=()=>({rows:[{expression:"y=x^2",color:colors[0],visible:true},
   {expression:"y=2x+1",color:colors[1],visible:true}],parameters:{},center:[0,0],units:40});
 const clone=value=>JSON.parse(JSON.stringify(value));
-export function createGraph(root,{onChange=()=>{}}={}){
+export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
   root.innerHTML=`
     <div class="graph-layout"><div class="graph-controls">
       <h3>Functions</h3><p class="graph-help">Enter y=f(x). Use ^ for powers, pi, sqrt(x), sin(x), or parameters like a*x^2+b. Trig uses radians.</p>
@@ -161,7 +161,7 @@ export function createGraph(root,{onChange=()=>{}}={}){
       data.center=[drag.center[0]-(next[0]-drag.point[0])/data.units,
         drag.center[1]+(next[1]-drag.point[1])/data.units];draw();
     }
-    pointers.set(event.pointerId,next);
+    pointers.set(event.pointerId,next);onPreview();
   };
   const finish=event=>{
     if(!pointers.delete(event.pointerId))return;
@@ -187,13 +187,16 @@ export function createGraph(root,{onChange=()=>{}}={}){
   }
   restore();
   return {getState:()=>clone(data),restore,
-    snapshot:()=>{
+    snapshot:(camera=null)=>{
+      const previous=camera?{center:data.center,units:data.units}:null;
+      if(camera){data.center=[...camera.center];data.units=camera.units;draw();}
       const output=document.createElement("canvas");output.width=1000;output.height=830;
       const paint=output.getContext("2d");paint.fillStyle="#fff";paint.fillRect(0,0,1000,830);paint.drawImage(canvas,0,0);
       paint.font="16px system-ui";
       data.rows.filter(row=>row.visible).slice(0,12).forEach((row,index)=>{
         paint.fillStyle=row.color;paint.fillText(row.expression,16+(index%3)*330,727+Math.floor(index/3)*23,315);
       });
+      if(previous){data.center=previous.center;data.units=previous.units;draw();}
       return output;
     }};
 }
