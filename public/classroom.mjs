@@ -1,13 +1,12 @@
-import {mountParticipation} from "./participation.mjs";
 import {createLiveViewport} from "./live-viewport.mjs";
-import {capturePresentationTools,watchPresentationTools} from "./presentation-tools.mjs?sync=8";
+import {capturePresentationTools,watchPresentationTools} from "./presentation-tools.mjs?sync=4";
 import {TOOL_CATALOG,WIDGET_TOOLS,defaultToolPolicy} from "./tool-policy.mjs";
 import {savedPageCount,clearPDFAnnotations,choosePDFMemory} from "./pdf-memory.mjs";
 import {createClassTimer} from "./class-timer.mjs";
 import {icon,iconButton} from "./ui-icons.mjs";
 import {frameForPage,standardSlideFrame} from "./presentation-frame.mjs";
 import {createGraph} from "./graph.mjs";
-import {createWhiteboard,loadPDF,bytesToBase64} from "./whiteboard.mjs?sync=8";
+import {createWhiteboard,loadPDF,bytesToBase64} from "./whiteboard.mjs?sync=4";
 import {paintMark,loadMarkImages} from "./marks.mjs";
 let sessionTools=defaultToolPolicy();
 const $=id=>document.getElementById(id);
@@ -20,21 +19,20 @@ const store={
   remove(key){try{localStorage.removeItem(key);}catch{/* The browser may block local storage. */}}
 };
 
-const teacherGraph=createGraph($("teacherGraph"),{onChange:value=>{store.set("paperdesk.graph.teacher",value);if(presentedKey==="graph")scheduleGraphPresentation();},onPreview:()=>{if(presentedKey==="graph"&&followClean)scheduleGraphPresentation();}});
+const teacherGraph=createGraph($("teacherGraph"),{onChange:value=>{store.set("paperdesk.graph.teacher",value);if(presentedKey==="graph")scheduleGraphPresentation();}});
 teacherGraph.restore(store.get("paperdesk.graph.teacher"));
 const studentGraph=createGraph($("studentGraph"),{onChange:value=>{
   if(state.current!==null)store.set(workKey()+".graph",value);
   markStudentWorkDirty(260);
 }});
-let studentView="Slide",teacherView="Slide";
+let studentView="Slide";
 function setView(role,view){
   const graph=view==="Graph"&&(role!=="student"||sessionTools.graph);
   $(role+"GraphPanel").hidden=!graph;
   $(role+"SlidePanel").hidden=graph;
-  if(role==="teacher"){$("teacherPdfNav").hidden=graph;teacherView=graph?"Graph":"Slide";if(followClean)requestAnimationFrame(()=>followActiveCanvas());}
   $(role+"GraphTab").setAttribute("aria-pressed",String(graph));
   $(role+"SlideTab").setAttribute("aria-pressed",String(!graph));
-  if(role==="student"){if(state.role==="student")noteStudentActivity("navigating");studentView=graph?"Graph":"Slide";if(!graph)requestAnimationFrame(()=>studentBoard.fitDefaultView());markStudentWorkDirty(160);}
+  if(role==="student"){studentView=graph?"Graph":"Slide";if(!graph)requestAnimationFrame(()=>studentBoard.fitDefaultView());markStudentWorkDirty(160);}
 
 }
 for(const role of ["teacher","student"]){
@@ -121,14 +119,6 @@ function queueStudentSync(delay=220){
   if(state.role!=="student"||!state.participant||studentSyncTimer)return;
   studentSyncTimer=setTimeout(()=>{studentSyncTimer=null;void syncStudent(true);},delay);
 }
-let studentActivity=null,lastActivityAt=0;
-function noteStudentActivity(kind){if(state.role!=="student")return;const now=Date.now();if(studentActivity?.kind===kind&&now-lastActivityAt<250)return;studentActivity={kind};lastActivityAt=now;queueStudentSync(150);}
-for(const [id,kind] of [["studentBoard","writing"],["studentGraph","graph"],["studentSlides","navigating"]]){
- const root=$(id);root.addEventListener('pointerdown',e=>noteStudentActivity(e.target.closest('canvas')?kind:kind==='navigating'?kind:'interacting'),true);
- root.addEventListener('pointermove',e=>{if(e.buttons&&e.target.closest('canvas'))noteStudentActivity(kind);},true);
- root.addEventListener('keydown',()=>noteStudentActivity(kind),true);
- root.addEventListener('wheel',()=>noteStudentActivity('interacting'),{passive:true,capture:true});
-}
 function markStudentWorkDirty(delay=220){
   if(state.role!=="student")return;
   state.workDirty=true;state.workRevision++;queueStudentSync(delay);
@@ -140,13 +130,12 @@ function previewStudentWork(){
 }
 async function syncStudent(forceWork=false){
   if(state.role!=="student"||!state.room||!state.participant||studentSyncing)return;
-  const revision=state.workRevision,activity=studentActivity,body={currentSlide:state.current,activity:activity?.kind||"none"};
+  const revision=state.workRevision,body={currentSlide:state.current};
   if(forceWork||state.workDirty){const board=currentStudentWorkPayload();if(board)body.board=board;}
   studentSyncing=true;
   try{
     await api(participantPath(state.participant.id)+"/heartbeat",{method:"POST",token:state.participant.token,body});
     if(body.board&&revision===state.workRevision)state.workDirty=false;
-    if(activity===studentActivity)studentActivity=null;
   }catch(error){
     if(![403,404].includes(error.status))$("connection").textContent="Connection interrupted · retrying";
   }finally{
@@ -171,7 +160,6 @@ api("/api/config").then(config=>{
 }).catch(()=>{});
 const queryCode=cleanCode(new URLSearchParams(location.search).get("join")||"");
 $("code").value=queryCode;
-if(/^(?:[a-z0-9]{4}|[a-f0-9]{12})$/.test(queryCode)){$("joinCodeWrap").hidden=true;$("joinInstructions").textContent="Enter your name to join the class.";}
 $("name").value=store.get("paperdesk.classroom.name","");
 const entryPath=location.pathname.replace(/\/$/,"")||"/";
 const studentEntry=entryPath==="/join" || !!queryCode;
@@ -232,47 +220,13 @@ let pdfBytes,fileKey,currentTeacherKey=null,presentedKey=null,presentationState=
 const presentName=Array.from(crypto.getRandomValues(new Uint8Array(16)),value=>value.toString(16).padStart(2,"0")).join("");
 const presentationChannel=new BroadcastChannel("paperdesk-present-"+presentName);
 let presentationWindow,cleanTimerState=null;
-let followClean=store.get("paperdesk.teacher.followClean",true)!==false,teacherPageReady=false,lockedCrop=null,lockedGraphCamera=null,viewportTimer=null;
-function syncFollowButton(){
-  const button=$("followClean");button.setAttribute("aria-pressed",String(followClean));button.textContent=followClean?"Follow view: On":"Follow view: Off";
-  button.title=followClean?"Clean screen follows the active canvas. Click to lock the current view.":"Clean screen view is locked. Click to follow the active canvas.";
-}
-function updateFollowMode(value,{manual=false}={}){
-  if(followClean===value)return;
-  if(!value){
-    if(presentedKey==="graph")lockedGraphCamera=graphCamera();
-    else lockedCrop=presentationState?.crop??null;
-  }
-  followClean=value;store.set("paperdesk.teacher.followClean",value);syncFollowButton();
-  if(value){teacherBoard.exitFrameEdit();followActiveCanvas();}
-}
-function graphCamera(){const {center,units}=teacherGraph.getState();return {center,units};}
-function followActiveCanvas(){
-  if(!followClean)return;
-  if(teacherView==="Graph"){
-    if(presentedKey!=="graph"){presentedKey="graph";lockedGraphCamera=null;}
-    scheduleGraphPresentation();return;
-  }
-  if(!teacherPageReady||!teacherBoard.getSource())return;
-  if(presentedKey!==currentTeacherKey)presentCurrentPage();else scheduleViewportPresentation();
-}
-function scheduleViewportPresentation(){
-  if(!followClean||teacherView!=="Slide"||!teacherPageReady||currentTeacherKey!==presentedKey||viewportTimer!==null)return;
-  viewportTimer=setTimeout(()=>{viewportTimer=null;
-    if(!followClean||teacherView!=="Slide"||!teacherPageReady||currentTeacherKey!==presentedKey||!presentationState)return;
-    const crop=teacherBoard.getVisibleFrame();if(!crop||JSON.stringify(crop)===JSON.stringify(presentationState.crop))return;
-    presentationState.crop=crop;presentationChannel.postMessage({type:"viewport",sourceKey:presentedKey,crop});
-  },75);
-}
-$("followClean").onclick=()=>updateFollowMode(!followClean);syncFollowButton();
 function syncCleanTimer(timer,serverTime){cleanTimerState={type:"timer",timer,serverTime};presentationChannel.postMessage(cleanTimerState);}
 const teacherBoard=createWhiteboard($("teacherBoard"),{teacher:true,classTimer:true,onChange:(marks)=>{
   if(currentTeacherKey)store.set(currentTeacherKey,{version:3,marks,crop:teacherBoard.getCrop()});
   if(currentTeacherKey===presentedKey)scheduleInkPresentation();
 },onCropChange:(crop,height)=>{
   if(fileKey)store.set("paperdesk.teacher.frame."+fileKey,{crop,height});
-  if(!followClean&&currentTeacherKey===presentedKey){lockedCrop=crop;scheduleInkPresentation();}
-},onManualFrame:()=>{updateFollowMode(false,{manual:true});if(currentTeacherKey===presentedKey&&lockedCrop)teacherBoard.setManualFrame(lockedCrop);},onViewportChange:scheduleViewportPresentation,onPreview:()=>{if(currentTeacherKey===presentedKey)scheduleInkPresentation();if(teacherBoard.getToolOverlay())scheduleToolPresentation();}});
+},onPreview:()=>{if(currentTeacherKey===presentedKey)scheduleInkPresentation();if(teacherBoard.getToolOverlay())scheduleToolPresentation();}});
 const studentBoard=createWhiteboard($("studentBoard"),{classTimer:true,onChange:(marks,view)=>{
   if(state.current===null)return;
   const saved=store.set(workKey(),{version:3,marks});
@@ -293,7 +247,7 @@ clearPDFButton.onclick=async()=>{
 };
 const permissionsPanel=document.createElement("section");permissionsPanel.className="panel";
 permissionsPanel.innerHTML='<h2>Student tools</h2><p>Changes apply to everyone in this session. Existing drawings remain visible.</p><div class="tool-master-actions"><button data-mode="all">Enable all</button><button data-mode="drawing">Drawing only</button><button data-mode="none">Disable all</button></div><div class="tool-permissions"></div><p class="tool-policy-status" role="status"></p>';
-$("toolPanel").append(permissionsPanel);
+$("classPanel").prepend(permissionsPanel);
 const policyStatus=permissionsPanel.querySelector(".tool-policy-status"),policyInputs=new Map();let savingPolicy=false;
 for(const [key,title] of Object.entries(TOOL_CATALOG)){
   const label=document.createElement("label"),input=document.createElement("input");input.type="checkbox";input.checked=true;
@@ -324,19 +278,18 @@ function scheduleInkPresentation(){
   if(inkPresentationTimer!==undefined)return;
   inkPresentationTimer=setTimeout(()=>{
     inkPresentationTimer=undefined;
-    if(currentTeacherKey!==presentedKey||!teacherPageReady)return;
+    if(currentTeacherKey!==presentedKey)return;
     const marks=teacherBoard.getDisplayMarks();
-    const crop=followClean?(teacherBoard.getVisibleFrame()??presentationState?.crop??null):(teacherBoard.isEditingFrame()?teacherBoard.getCrop():lockedCrop);
+    const crop=teacherBoard.getCrop();
     if(presentationState){presentationState.marks=marks;presentationState.crop=crop;}
-    presentationChannel.postMessage({type:"marks",sourceKey:presentedKey,marks,crop});
+    presentationChannel.postMessage({type:"marks",marks,crop});
   },35);
 }
 function scheduleGraphPresentation(){
-  if(presentationTimer!==undefined)return;
+  clearTimeout(presentationTimer);
   presentationTimer=setTimeout(()=>{
-    presentationTimer=undefined;
     if(presentedKey!=="graph")return;
-    presentationState={type:"source",sourceKey:"graph",label:"Graph",image:teacherGraph.snapshot(followClean?null:lockedGraphCamera).toDataURL("image/jpeg",.92),marks:[]};
+    presentationState={type:"source",label:"Graph",image:teacherGraph.snapshot().toDataURL("image/jpeg",.92),marks:[]};
     presentationChannel.postMessage(presentationState);
   },100);
 }
@@ -344,15 +297,12 @@ presentationChannel.onmessage=({data})=>{if(data.type==="ready"){if(presentation
 $("openPresentation").onclick=()=>{
   presentationWindow=window.open("/present.html#"+presentName,"paperdesk-"+presentName,"popup,width=1200,height=800");
   if(!presentationWindow){notice("Allow the presentation window to open, then try Open clean screen again.");return;}
-  if(followClean)followActiveCanvas();
-  if(!presentationState&&teacherBoard.getSource()&&teacherView==="Slide")presentCurrentPage();
+  if(!presentationState&&teacherBoard.getSource())presentCurrentPage();
   else if(presentationState)presentationChannel.postMessage(presentationState);
 };
 function presentCurrentPage(){
-  const scene=teacherBoard.presentation();if(!scene||!teacherPageReady)return;
-  if(followClean)scene.crop=teacherBoard.getVisibleFrame()??scene.crop;
-  else lockedCrop=scene.crop;
-  presentedKey=currentTeacherKey;presentationState={type:"source",sourceKey:presentedKey,...scene,label:"Page "+state.page};
+  const scene=teacherBoard.presentation();if(!scene)return;
+  presentedKey=currentTeacherKey;presentationState={type:"source",...scene,label:"Page "+state.page};
   presentationChannel.postMessage(presentationState);sendPresentationTools();
   $("connection").textContent="Presenting "+$("sourcePage").textContent;
 }
@@ -389,7 +339,7 @@ $("example").onclick=async()=>{
   catch(error){notice(error.message);}
 };
 async function renderPage(){
-  teacherPageReady=false;const version=++state.render;
+  const version=++state.render;
   for(const id of ["prev","next","reveal","presentPage","downloadPDF"])$(id).disabled=true;
   try{
     const page=await state.pdf.getPage(state.page);
@@ -409,25 +359,19 @@ async function renderPage(){
     $("pageJump").disabled=false;$("pageJump").max=state.pdf.numPages;$("pageJump").value=state.page;
     $("prev").disabled=state.page<=1;$("next").disabled=state.page>=state.pdf.numPages;
     $("reveal").disabled=$("presentPage").disabled=$("downloadPDF").disabled=false;notice("");
-    teacherPageReady=true;if(followClean&&teacherView==="Slide")presentCurrentPage();
-    // With follow off, browsing remains private until Present is clicked.
+    // Browsing a different page is private until Present this page is clicked.
   }catch(error){if(version===state.render)notice("Could not render this page.");console.error(error);}
 }
-const flyouts=[["classPanelToggle","classPanel"],["toolPanelToggle","toolPanel"],["sharedPanelToggle","sharedPanel"]];
-function closeFlyouts(){for(const [button,panel] of flyouts){$(panel).hidden=true;$(button).setAttribute('aria-expanded','false');}}
-for(const [id,panel] of flyouts){$(id).onclick=()=>{const open=$(panel).hidden;closeFlyouts();$(panel).hidden=!open;$(id).setAttribute('aria-expanded',String(open));};}
-for(const [,panel] of flyouts){const close=document.createElement('button');close.type='button';close.className='flyout-close';close.textContent='Close ×';close.onclick=closeFlyouts;$(panel).prepend(close);}
-const picker=mountParticipation($("participationDialog"),{room:()=>state.room,joined:()=>lastTeacherStudents.map(s=>s.name)});
-$("pickerToggle").onclick=()=>{closeFlyouts();picker.open();};
-function focusWorkspace(on){document.body.classList.toggle('workspace-focus',on);$("focusWorkspace").setAttribute('aria-pressed',String(on));$("restoreWorkspace").hidden=!on;closeFlyouts();}
-$("focusWorkspace").onclick=()=>focusWorkspace(true);$("restoreWorkspace").onclick=()=>focusWorkspace(false);
-window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.querySelector('dialog[open]')){if(document.body.classList.contains('workspace-focus'))focusWorkspace(false);else closeFlyouts();}});
+$("classPanelToggle").onclick=()=>{
+  const open=$("classPanel").hidden;$("classPanel").hidden=!open;
+  $("classPanelToggle").setAttribute("aria-expanded",String(open));
+};
 $("pageJump").onchange=()=>{
   if(!state.pdf)return;
   const next=Math.max(1,Math.min(state.pdf.numPages,Math.round(Number($("pageJump").value)||1)));
   $("pageJump").value=next;if(next!==state.page){state.page=next;void renderPage();}
 };
-for(const [id,name] of [["prev","left"],["next","right"],["classPanelToggle","users"],["toolPanelToggle","usersGear"],["sharedPanelToggle","usersDoc"],["pickerToggle","shuffle"],["focusWorkspace","fit"],["downloadPDF","download"]])iconButton($(id),name);
+for(const [id,name] of [["prev","left"],["next","right"],["classPanelToggle","users"],["downloadPDF","download"]])iconButton($(id),name);
 $("reveal").classList.add("reveal-class-action");
 $("reveal").innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4H3v13h18v-5 M8 21h8 M12 17v4 M15 2l1 3 3 1-3 1-1 3-1-3-3-1 3-1z M21 1v4 M19 3h4"/></svg><span>Reveal to class</span>';
 $("reveal").title="Give students their own copy of this page in their workspaces";
@@ -474,12 +418,12 @@ $("join").onsubmit=async event=>{
   const submit=event.submitter;
   submit.disabled=true;
   try {await join(code,shortName($("name").value));}
-  catch(error){notice(error.message);$("joinCodeWrap").hidden=false;$("joinInstructions").textContent="Enter your name and your teacher’s join code to get started.";}
+  catch(error){notice(error.message);}
   finally {submit.disabled=false;}
 };
 async function join(code,name){
   const data=await api("/api/rooms/"+code);
-  state.sessionVersion++;studentActivity=null;latestStudentFeedback=[];
+  state.sessionVersion++;
   Object.assign(state,{role:"student",room:code,name,participant:null,workDirty:false,workRevision:0});
   await ensureParticipant(code,name);
   history.replaceState(null,"",joinAddress(code));
@@ -502,12 +446,10 @@ if(queryCode){
 const liveWorkCache=new Map(),liveSlideCache=new Map(),liveGraphCache=new Map();
 const liveViewport=createLiveViewport({viewport:$("liveViewport"),canvas:$("liveStudentCanvas"),zoomIn:$("liveIn"),zoomOut:$("liveOut"),fitPage:$("liveFit"),fitWidth:$("liveWidth"),output:$("liveZoom"),render:renderLiveBoard});
 let lastTeacherStudents=[];
-let latestStudentFeedback=[];
 function liveStatus(student){
   const age=Date.now()-Number(student.last_seen),activityAge=Date.now()-Number(student.last_activity);
   if(age>7000)return {key:"disconnected",label:"Disconnected"};
-  if(activityAge<5000){const labels={writing:'Writing',graph:'Working on graph',navigating:'Navigating slides',interacting:'Active',shared:'Shared work'};if(labels[student.activity_kind])return {key:'active',label:labels[student.activity_kind]};}
-  if(activityAge>45000)return {key:"idle",label:`Idle ${Math.floor(activityAge/60000)||'<1'}m`};
+  if(activityAge>45000)return {key:"idle",label:"Idle"};
   return {key:"connected",label:"Connected"};
 }
 function liveSlideLabel(slides,id){return slides.find(slide=>slide.id===id)?.label||"No slide open";}
@@ -578,7 +520,6 @@ async function refresh(){
     if(state.role==="student"){
       await updateStudent(data.slides);
       void syncStudent(false);
-      if(state.participant){try{const {feedback}=await api(participantPath(state.participant.id)+"/feedback",{token:state.participant.token});latestStudentFeedback=feedback;const unseen=feedback.filter(item=>item.feedback_time>Number(store.get('paperdesk.feedback.seen.'+state.room,0))).length;$("studentFeedback").textContent=unseen?`Teacher feedback (${unseen})`:'Teacher feedback';if($("studentFeedbackDialog").open)renderStudentFeedback();}catch{}}
     } else {
       list($("revealed"),data.slides,slide=>slide.label);
       const {submissions}=await api(roomPath()+"/submissions",{token:state.token});
@@ -588,9 +529,9 @@ async function refresh(){
       const key=JSON.stringify(submissions);
       if($("inbox").dataset.key!==key){
         $("inbox").dataset.key=key;
-        const expanded=new Set([...$("inbox").querySelectorAll('details[open]')].map(el=>el.dataset.student));const groups=new Map();
-        for(const item of submissions){const key=item.participant_id||'legacy:'+item.name;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(item);}
-        $("inbox").replaceChildren(...[...groups].map(([key,items])=>{const details=document.createElement('details');details.dataset.student=key;details.open=expanded.has(key)||groups.size===1;const summary=document.createElement('summary');summary.textContent=`${items[0].name} (${items.length})`;details.append(summary);const ul=document.createElement('ul');list(ul,items,item=>button(`${names.get(item.slide)||'Slide'} · ${new Date(item.time).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}${item.feedback_time?' · Reviewed':''}`,()=>void viewSubmission(item,names.get(item.slide))));details.append(ul);return details;}));
+        list($("inbox"),submissions,item=>button(
+          `${item.name} · ${names.get(item.slide)||"Slide"} · ${new Date(item.time).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})}`,
+          ()=>void viewSubmission(item,names.get(item.slide))));
       }
       await refreshStudentMonitor(data.slides);
     }
@@ -608,13 +549,10 @@ async function refresh(){
   } finally{refreshing=false;}
 }
 setInterval(()=>void refresh(),1200);
-let submissionDocument,submissionGeneration=0,activeSubmission=null;
-function renderStudentFeedback(){const list=$("studentFeedbackList");list.replaceChildren();if(!latestStudentFeedback.length){list.textContent='No feedback yet.';return;}for(const item of latestStudentFeedback){const row=document.createElement('article'),title=document.createElement('strong'),comment=document.createElement('p');title.textContent=(state.slides.find(s=>s.id===item.slide)?.label||'Slide')+' · '+(item.rating==='up'?'👍 Good work':item.rating==='down'?'Needs another look':'Feedback');comment.textContent=item.comment||'';row.append(title,comment);list.append(row);}}
-$("studentFeedback").onclick=()=>{renderStudentFeedback();$("studentFeedbackDialog").showModal();store.set('paperdesk.feedback.seen.'+state.room,Math.max(0,...latestStudentFeedback.map(item=>item.feedback_time)));$("studentFeedback").textContent='Teacher feedback';};
-$("saveFeedback").onclick=async()=>{if(!activeSubmission)return;const item=activeSubmission;$("saveFeedback").disabled=true;try{const r=await api(roomPath()+"/submissions/"+item.id,{method:'PATCH',token:state.token,body:{rating:$("feedbackRating").value,comment:$("feedbackComment").value}});$("feedbackStatus").textContent=r.delivered?'Feedback sent privately.':'Saved for teacher only: this older submission has no student ID.';$("inbox").dataset.key='';}catch(e){$("feedbackStatus").textContent=e.message;}finally{$("saveFeedback").disabled=false;}};
+let submissionDocument,submissionGeneration=0;
 const submissionBoard=createWhiteboard($("submissionBoard"),{readOnly:true,autoFitOnResize:false});
 async function viewSubmission(item,slide){
-  const version=++submissionGeneration;activeSubmission=item;$("feedbackRating").value=item.rating||'';$("feedbackComment").value=item.comment||'';$("feedbackStatus").textContent='';
+  const version=++submissionGeneration;
   let nextDoc;
   try {
     $("submissionTitle").textContent=item.name+" · "+(slide||"Slide");
@@ -760,9 +698,9 @@ $("share").onclick=async()=>{
   const version=state.boardVersion,slide=state.current;
   try{
     const copy=studentView==="Graph"?studentGraph.snapshot():await studentBoard.snapshot();
-    await api(roomPath()+"/submissions",{method:"POST",token:state.participant?.token,body:{slide,name:state.name,participantId:state.participant?.id,image:copy.toDataURL("image/jpeg",.8),
+    await api(roomPath()+"/submissions",{method:"POST",body:{slide,name:state.name,image:copy.toDataURL("image/jpeg",.8),
       ...(studentView==="Graph"?{}:{work:{version:1,type:"slide",marks:studentBoard.getMarks(),scratch:studentBoard.getScratch()}})}});
-    noteStudentActivity("shared");if(version===state.boardVersion)workStatus("This page was shared with your teacher.");
+    if(version===state.boardVersion)workStatus("This page was shared with your teacher.");
   }catch(error){if(version===state.boardVersion)workStatus(error.message);}
   finally{$("share").disabled=!state.room;}
 };
@@ -779,5 +717,5 @@ $("revealGraph").onclick=async()=>{
   finally{$("revealGraph").disabled=false;}
 };
 
-const presentGraphButton=button("Present graph on clean screen",()=>{presentedKey="graph";lockedGraphCamera=graphCamera();scheduleGraphPresentation();});
-$("teacherGraphPanel").append(presentGraphButton,button("Open clean screen",()=>{$("openPresentation").click();if(!followClean&&!presentationState){presentedKey="graph";lockedGraphCamera=graphCamera();scheduleGraphPresentation();}}));
+const presentGraphButton=button("Present graph on clean screen",()=>{presentedKey="graph";scheduleGraphPresentation();});
+$("teacherGraphPanel").append(presentGraphButton);
