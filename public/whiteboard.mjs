@@ -1,5 +1,5 @@
-import {textImage} from "./text-object.mjs";
-import {createFloatingTools} from "./floating-tools.mjs?sync=8";
+import {textImage,textLayout,resizeTextBox} from "./text-object.mjs";
+import {createFloatingTools} from "./floating-tools.mjs?sync=81";
 import {TOOL_CATALOG,defaultToolPolicy} from "./tool-policy.mjs";
 import {snapGeometry} from "./geometry-snap.mjs";
 import {compassHandles,compassHit,arcStep,paintCompass} from "./compass-tool.mjs";
@@ -61,7 +61,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
         <button class="board-timer-toggle">Timer</button>
         <button class="frame-toggle" aria-pressed="false" ${teacher?"":"hidden"}>Adjust clean-screen frame</button><button class="frame-standard" hidden>Standard slide view</button><button class="frame-reset" ${teacher?"":"hidden"}>Full page on clean screen</button>
       </div>
-      <div class="text-tools actions" hidden><label>Text <textarea class="text-value" rows="2" placeholder="Type text, then click on the page"></textarea></label><label>Size <input class="text-size" type="number" min="6" max="100" value="24"></label><label>Align <select class="text-align"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label><span>Click the page to place text. Select tool moves or resizes it.</span></div>
+      <div class="text-tools actions" hidden><label>Text <textarea class="text-value" rows="2" placeholder="Type text, then click on the page"></textarea></label><label>Size <input class="text-size" type="number" min="6" max="100" value="24"></label><label>Align <select class="text-align"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label><span>Click to place text. Select it and drag a corner sideways to wrap or widen the box.</span></div>
       <div class="geometry-tools actions" hidden><span class="geometry-help"></span><label>Radius <input class="guide-radius" type="number" min="10" max="1000" value="100"></label><label class="rotation-label">Rotation ° <input class="guide-rotation" type="number" value="0"></label><label class="ray-label"><input class="guide-ray" type="checkbox">Draw ray</label><span class="compass-controls actions"><button class="compass-lock" aria-pressed="false">Lock pin</button><button class="compass-place">Place pin</button><label>Tip <select class="compass-tip"><option value="pencil">Pencil</option><option value="marker">Marker</option><option value="highlighter">Highlighter</option></select></label></span><button class="guide-circle">Draw full circle</button><output class="guide-angle"></output></div>
     </div>
     <div class="board-timer actions" hidden><strong class="timer-readout">05:00</strong><select class="timer-mode" aria-label="Timer mode"><option>Countdown</option><option>Stopwatch</option></select><label class="timer-minutes-label">Minutes <input class="timer-minutes" type="number" min=".1" max="180" value="5"></label><button class="timer-start">Start</button><button class="timer-reset">Reset</button></div>
@@ -428,11 +428,13 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     }else if(tool==="text"){
       const value=find(".text-value").value.trim();gesture=null;
       if(!value){status("Type the text above, then click where it should go.");find(".text-value").focus();return false;}
-      const obj=textImage(value,{size:+find(".text-size").value,color:find(".ink-color").value,align:find(".text-align").value}),activeSource=source;
-      const factor=Math.min(1,(1000-at.x)/obj.width,(visibleHeight()-at.y)/obj.height);
-      if(factor<=0)return false;
-      const mark={kind:"image",image:obj.image,points:[at,{x:at.x+obj.width*factor,y:at.y+obj.height*factor}],width:1,opacity:1};
-      void loadMarkImages([mark]).then(()=>{if(source!==activeSource)return;edit([...marks,mark]);status("Text placed. Use Select to move or resize it.");}).catch(()=>status("Could not create text."));return false;
+      const fontSize=Math.max(6,Math.min(100,+find(".text-size").value||24)),color=find(".ink-color").value,align=find(".text-align").value;
+      const available=1000-at.x;if(available<fontSize+6)return false;
+      const layout=textLayout(ink,value,{size:fontSize,boxWidth:Math.min(available,360)});
+      const natural=textLayout(ink,value,{size:fontSize});
+      const box=textLayout(ink,value,{size:fontSize,boxWidth:Math.min(layout.width,natural.width)});
+      const mark={kind:"text",text:value.slice(0,3000),fontSize,color,align,points:[at,{x:at.x+box.width,y:at.y+box.height}],width:1,opacity:1};
+      edit([...marks,mark]);status("Text placed. Select it and drag a corner sideways to wrap the text.");return false;
     }else if(tool==="select"){
       const selected=liveSelection(),bounds=selectionBounds(selected),corners=bounds?selectionCorners(bounds):[];
       const handle=corners.findIndex(corner=>Math.hypot(corner.x-at.x,corner.y-at.y)<=14/scale);
@@ -440,6 +442,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
       if(handle>=0){
         gesture.objectOriginal=marks;gesture.objectSelected=new Set(selected);gesture.objectMove=true;
         gesture.resizeAnchor=corners[(handle+2)%4];gesture.resizeCorner=corners[handle];
+        if(selected.length===1&&selected[0].kind==="text")gesture.textResizeLeft=handle===0||handle===3;
       }else if(hit){
         if(event.shiftKey){if(selectedObjects.has(hit))selectedObjects.delete(hit);else selectedObjects.add(hit);}
         else if(!selectedObjects.has(hit))selectedObjects=new Set([hit]);
@@ -485,7 +488,12 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
       active.objectMoved=true;selectedObjects=new Set();
       marks=active.objectOriginal.map(mark=>{
         if(!active.objectSelected.has(mark))return mark;
-        const moved=active.resizeAnchor?scaleObject(mark,active.resizeAnchor,resizeFactor(active.resizeAnchor,active.resizeCorner,dx,dy)):moveObject(mark,dx,dy);
+        let moved;
+        if(active.textResizeLeft!==undefined){
+          const [a,b]=mark.points,fromLeft=active.textResizeLeft;
+          const width=Math.min(fromLeft?b.x:1000-a.x,Math.max(mark.fontSize+6,b.x-a.x+(fromLeft?-dx:dx)));
+          moved=resizeTextBox(ink,mark,width,{fromLeft});
+        }else moved=active.resizeAnchor?scaleObject(mark,active.resizeAnchor,resizeFactor(active.resizeAnchor,active.resizeCorner,dx,dy)):moveObject(mark,dx,dy);
         selectedObjects.add(moved);return moved;
       });redraw();onPreview();return;
     }

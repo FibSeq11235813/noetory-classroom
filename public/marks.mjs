@@ -1,3 +1,4 @@
+import {paintText,textImage} from "./text-object.mjs";
 import {curveCommands,flattenCurves,isFreehand} from "./stroke-curves.mjs";
 const markImages=new Map();
 export async function loadMarkImages(marks){
@@ -75,6 +76,10 @@ function eachStroke(mark, draw) {
 }
 
 function paintMark(ctx, mark) {
+  if(mark.kind==="text"){
+    const [a,b]=mark.points;ctx.save();ctx.globalAlpha=mark.opacity;
+    paintText(ctx,mark.text,{size:mark.fontSize,color:mark.color,align:mark.align,boxWidth:Math.abs(b.x-a.x),x:Math.min(a.x,b.x),y:Math.min(a.y,b.y)});ctx.restore();return;
+  }
   if(mark.kind==="image"){
     const image=markImages.get(mark.image);if(!image)return;
     const [a,b]=mark.points;ctx.save();ctx.globalAlpha=mark.opacity;
@@ -115,6 +120,10 @@ function touches(mark, point) {
 }
 
 async function saveAnnotation(doc, page, mark, toPdf) {
+  if(mark.kind==="text"){
+    const [a,b]=mark.points;const raster=textImage(mark.text,{size:mark.fontSize,color:mark.color,align:mark.align,boxWidth:Math.abs(b.x-a.x)});
+    return saveAnnotation(doc,page,{...mark,kind:"image",image:raster.image},toPdf);
+  }
   if(mark.kind==="image"){
     const [a,b]=mark.points,left=Math.min(a.x,b.x),top=Math.min(a.y,b.y),right=Math.max(a.x,b.x),bottom=Math.max(a.y,b.y);
     const origin=toPdf({x:left,y:bottom}),end=toPdf({x:right,y:bottom}),upper=toPdf({x:left,y:top});

@@ -1,6 +1,6 @@
-# Paperdesk Classroom 0.8.0
+# Paperdesk Classroom 0.8.1
 
-See [RELEASE-0.8.0.md](RELEASE-0.8.0.md) for the consolidated update, controls, verification and rollout notes.
+See [RELEASE-0.8.1.md](RELEASE-0.8.1.md) for the consolidated update, controls, verification and rollout notes.
 
 # paperdesk-classroom
 
@@ -16,3 +16,5 @@ This build adds teacher-side live student monitoring without removing the newer 
 - Teacher monitoring endpoints require the teacher token; student heartbeat updates require the student's private participant token.
 
 The live monitor polls the existing HTTP API rather than introducing a second transport layer. Work is versioned, so the teacher fetches a student's full board only when that student's work changes.
+
+See RELEASE-0.8.1.md for text-box, focus-mode, and class persistence updates.

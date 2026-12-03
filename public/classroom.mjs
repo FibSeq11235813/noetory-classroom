@@ -1,13 +1,13 @@
 import {mountParticipation} from "./participation.mjs";
 import {createLiveViewport} from "./live-viewport.mjs";
-import {capturePresentationTools,watchPresentationTools} from "./presentation-tools.mjs?sync=8";
+import {capturePresentationTools,watchPresentationTools} from "./presentation-tools.mjs?sync=81";
 import {TOOL_CATALOG,WIDGET_TOOLS,defaultToolPolicy} from "./tool-policy.mjs";
 import {savedPageCount,clearPDFAnnotations,choosePDFMemory} from "./pdf-memory.mjs";
 import {createClassTimer} from "./class-timer.mjs";
 import {icon,iconButton} from "./ui-icons.mjs";
 import {frameForPage,standardSlideFrame} from "./presentation-frame.mjs";
 import {createGraph} from "./graph.mjs";
-import {createWhiteboard,loadPDF,bytesToBase64} from "./whiteboard.mjs?sync=8";
+import {createWhiteboard,loadPDF,bytesToBase64} from "./whiteboard.mjs?sync=81";
 import {paintMark,loadMarkImages} from "./marks.mjs";
 let sessionTools=defaultToolPolicy();
 const $=id=>document.getElementById(id);
@@ -190,6 +190,11 @@ $("create").onsubmit=async event=>{
   event.preventDefault();
   const submit=event.submitter;submit.disabled=true;
   try {
+    const saved=store.get(teacherKey);
+    if(saved?.code&&saved.token){
+      try{const current=await api("/api/rooms/"+saved.code,{token:saved.token});if(current.teacher){await teach(saved);notice("Resumed your existing class. End it before starting another.");return;}notice("Saved class cannot be authenticated. Resume in the original teacher browser or contact the administrator.");return;}
+      catch(error){if(error.status===410){store.remove(teacherKey);}else if(error.status===404){if(!confirm("Your saved class is unavailable. Starting a new class will replace its saved join code on this browser. Start a new class?"))return;}else throw error;}
+    }
     const room=await api("/api/rooms",{method:"POST",body:{title:$("title").value,password:$("teacherPassword").value}});
     store.set(teacherKey,room);
     await teach(room);
@@ -200,7 +205,7 @@ $("resume").onclick=async()=>{
   const room=store.get(teacherKey);
   if(!room) return;
   try {await teach(room);}
-  catch(error){notice(error.message);if(error.status===404){store.remove(teacherKey);$("resume").hidden=true;}}
+  catch(error){notice(error.message);if(error.status===410){store.remove(teacherKey);$("resume").hidden=true;}}
 };
 async function teach(room) {
   const data=await api("/api/rooms/"+room.code,{token:room.token});
@@ -497,7 +502,7 @@ $("leave").onclick=async()=>{
 };
 if(queryCode){
   const previous=store.get("paperdesk.classroom.joined."+queryCode);
-  if(previous) void join(queryCode,previous).catch(error=>notice(error.message));
+  if(previous) void join(queryCode,previous).catch(error=>{if(error.status===410){store.remove("paperdesk.classroom.joined."+queryCode);store.remove(participantKey(queryCode));}notice(error.message);});
 }
 const liveWorkCache=new Map(),liveSlideCache=new Map(),liveGraphCache=new Map();
 const liveViewport=createLiveViewport({viewport:$("liveViewport"),canvas:$("liveStudentCanvas"),zoomIn:$("liveIn"),zoomOut:$("liveOut"),fitPage:$("liveFit"),fitWidth:$("liveWidth"),output:$("liveZoom"),render:renderLiveBoard});
@@ -597,14 +602,16 @@ async function refresh(){
     if($("connection").textContent.startsWith("Connection")) $("connection").textContent="Connected";
   } catch(error){
     if(version!==state.sessionVersion)return;
-    if(error.status===404){
-      state.room=null;
+    if(error.status===410){
+      const endedRoom=state.room;state.room=null;
+      if(state.role==="teacher"&&store.get(teacherKey)?.code===endedRoom)store.remove(teacherKey);
+      if(state.role==="student"){store.remove("paperdesk.classroom.joined."+endedRoom);store.remove(participantKey(endedRoom));}
       $("connection").textContent="Class ended";
       if(state.role==="student"){
         $("share").disabled=true;
         workStatus("Class ended. You can still view the current page until you leave.");
       } else notice(error.message);
-    } else $("connection").textContent="Connection interrupted · retrying";
+    } else $("connection").textContent=error.status===404?"Connection: class unavailable · retrying":"Connection interrupted · retrying";
   } finally{refreshing=false;}
 }
 setInterval(()=>void refresh(),1200);

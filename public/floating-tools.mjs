@@ -1,4 +1,4 @@
-import {mountTreeDiagram} from "./tree-diagram.mjs?sync=8";
+import {mountTreeDiagram} from "./tree-diagram.mjs?sync=81";
 import {createCoinWidget} from "./coin-3d.mjs?renderer=3";
 import {createDiceWidget} from "./dice-3d.mjs?renderer=3";
 import {iconButton} from "./ui-icons.mjs";

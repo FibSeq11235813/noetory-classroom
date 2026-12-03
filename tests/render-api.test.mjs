@@ -20,14 +20,14 @@ test('Render API tracks activity and protects per-student submission feedback',a
   const jpeg='data:image/jpeg;base64,'+Buffer.from([255,216,...Array(12).fill(1),255,217]).toString('base64');
   const slide=await req(path+'/slides',{method:'POST',status:201,token:teacher,body:{label:'Page 1',image:jpeg}});
   const mark={kind:'line',points:[{x:1,y:2},{x:3,y:4}],width:1,opacity:1,color:'#174a87'};
-  const board={version:1,view:'slide',slide:slide.id,sourceHeight:700,logicalHeight:1130,scratch:false,marks:[mark]};
+  const board={version:1,view:'slide',slide:slide.id,sourceHeight:700,logicalHeight:1130,scratch:false,marks:[mark,{kind:"text",text:"hello wrapped world",fontSize:24,align:"left",color:"#174a87",points:[{x:10,y:20},{x:110,y:120}],width:1,opacity:1}]};
   await req(path+'/students/'+student.id+'/heartbeat',{method:'POST',token:student.token,body:{currentSlide:slide.id,activity:'writing',board}});
   await req(path+'/students',{token:student.token,status:403});
   const {students}=await req(path+'/students',{token:teacher});const first=students.find(s=>s.id===student.id);assert.equal(first.activity_kind,'writing');assert.equal(first.current_slide,slide.id);
   const work=await req(path+'/students/'+student.id+'/work',{token:teacher});assert.deepEqual(work.board,board);
   await req(path+'/students/'+student.id+'/heartbeat',{method:'POST',token:student.token,body:{currentSlide:slide.id,activity:'none',board}});
   const next=(await req(path+'/students',{token:teacher})).students.find(s=>s.id===student.id);assert.equal(next.last_activity,first.last_activity);assert.equal(next.work_version,2);
-  const submission=await req(path+'/submissions',{method:'POST',status:201,token:student.token,body:{participantId:student.id,name:'Fake name',slide:slide.id,image:jpeg,work:{version:1,type:'slide',marks:[mark]}}});
+  const submission=await req(path+'/submissions',{method:'POST',status:201,token:student.token,body:{participantId:student.id,name:'Fake name',slide:slide.id,image:jpeg,work:{version:1,type:'slide',marks:board.marks}}});
   await req(path+'/submissions/'+submission.id,{method:'PATCH',token:other.token,status:403,body:{rating:'up',comment:'Good reasoning'}});
   assert.equal((await req(path+'/submissions/'+submission.id,{method:'PATCH',token:teacher,body:{rating:'up',comment:'Good reasoning'}})).delivered,true);
   assert.equal((await req(path+'/students/'+student.id+'/feedback',{token:student.token})).feedback[0].comment,'Good reasoning');
@@ -35,6 +35,7 @@ test('Render API tracks activity and protects per-student submission feedback',a
   await req(path+'/students/'+student.id+'/feedback',{token:other.token,status:403});
   const inbox=(await req(path+'/submissions',{token:teacher})).submissions;assert.equal(inbox[0].name,'Abbie');assert.equal(inbox[0].participant_id,student.id);
   await req(path,{method:'PATCH',token:teacher,body:{tools:{alphabet:false,text:false}}});assert.equal((await req(path)).tools.alphabet,false);
-  await req(path,{method:'DELETE',token:teacher});await req(path,{status:404});
+  await req(path,{method:'DELETE',token:other.token,status:403});
+  await req(path,{method:'DELETE',token:teacher});await req(path,{status:410});await req(path+'/students',{status:410,token:teacher});await req('/api/rooms/0000',{status:404});
  }finally{server.kill();await new Promise(resolve=>{if(server.exitCode!==null||server.signalCode!==null)resolve();else server.once('exit',resolve);});await rm(dir,{recursive:true,force:true});}
 });

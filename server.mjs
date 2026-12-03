@@ -19,6 +19,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS rooms (
     code TEXT PRIMARY KEY, title TEXT NOT NULL, teacher_hash TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS ended_rooms (code TEXT PRIMARY KEY, ended_at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS slides (
     id INTEGER PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms(code) ON DELETE CASCADE,
     label TEXT NOT NULL, image BLOB NOT NULL
@@ -112,6 +113,15 @@ function jpeg(value) {
     fail(400,"Invalid JPEG image.");
   return bytes;
 }
+function validateText(mark){
+  if(mark.kind!=="text")return;
+  if(mark.points.length!==2||typeof mark.text!=="string"||!mark.text.trim()||mark.text.length>3000||!Number.isFinite(mark.fontSize)||mark.fontSize<6||mark.fontSize>100||!['left','center','right'].includes(mark.align)||typeof mark.color!=="string"||!/^#[0-9a-f]{6}$/i.test(mark.color)||mark.points[1].x<=mark.points[0].x||mark.points[1].y<=mark.points[0].y)fail(400,"Invalid text box.");
+}
+function requireRoom(code){
+  const room=query.room.get(code);if(room)return room;
+  if(db.prepare("SELECT 1 FROM ended_rooms WHERE code=?").get(code))fail(410,"The teacher ended this class.");
+  fail(404,"Class is unavailable. The server may have restarted, or the code may be incorrect.");
+}
 function studentBoardJson(value) {
   if(!value || typeof value!=="object" || Array.isArray(value) || value.version!==1)fail(400,"Invalid live whiteboard state.");
   if(!["slide","graph"].includes(value.view))fail(400,"Invalid live whiteboard view.");
@@ -123,11 +133,12 @@ function studentBoardJson(value) {
        !Number.isFinite(value.logicalHeight)||value.logicalHeight<value.sourceHeight||value.logicalHeight>12000)fail(400,"Invalid whiteboard dimensions.");
     if(!Array.isArray(value.marks)||value.marks.length>3000)fail(400,"Invalid live annotations.");
     let totalPoints=0;
-    const kinds=new Set(["pen","highlighter","line","rect","ellipse","arc","path","image","point"]);
+    const kinds=new Set(["pen","highlighter","line","rect","ellipse","arc","path","image","point","text"]);
     for(const mark of value.marks){
       if(!mark||!kinds.has(mark.kind)||!Array.isArray(mark.points)||!mark.points.length)fail(400,"Invalid live annotation.");
       totalPoints+=mark.points.length;
       if(totalPoints>120000||mark.points.some(point=>!point||!Number.isFinite(point.x)||!Number.isFinite(point.y)||Math.abs(point.x)>100000||Math.abs(point.y)>100000))fail(400,"Invalid live annotation points.");
+      validateText(mark);
       if(mark.kind==="image"&&(typeof mark.image!=="string"||!/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(mark.image)))fail(400,"Invalid live snippet image.");
     }
   }
@@ -148,7 +159,7 @@ async function api(req,res,path) {
     let code;
     for(let attempt=0;attempt<100;attempt++){
       const candidate=Array.from({length:4},()=>alphabet[randomInt(alphabet.length)]).join("");
-      if(!query.room.get(candidate)){code=candidate;break;}
+      if(!query.room.get(candidate)&&!db.prepare("SELECT 1 FROM ended_rooms WHERE code=?").get(candidate)){code=candidate;break;}
     }
     if(!code)fail(503,"Could not allocate a class code. Please try again.");
     const token=randomBytes(32).toString("base64url");
@@ -160,8 +171,7 @@ async function api(req,res,path) {
   if(studentMatch) {
     const [,rawCode,studentId,action]=studentMatch;
     const code=rawCode.toLowerCase();
-    const room=query.room.get(code);
-    if(!room) fail(404,"Class session was not found or has been ended.");
+    const room=requireRoom(code);
     const teacher=authorized(req,room);
 
     if(method==="POST" && !studentId) {
@@ -227,8 +237,7 @@ async function api(req,res,path) {
   const [,rawCode,section,id,format]=match;
   const code=rawCode.toLowerCase();
   if(format&& !((section==="slides"&&format==="pdf")||(section==="submissions"&&format==="work")))fail(404,"Unknown endpoint.");
-  const room=query.room.get(code);
-  if(!room) fail(404,"Class session was not found or has been ended.");
+  const room=requireRoom(code);
   const teacher=authorized(req,room);
   if(!section && method==="GET") return send(res,200,{code,title:room.title,slides:query.slides.all(code).map(slide=>({...slide,graph:slide.graph?JSON.parse(slide.graph):null})),teacher,tools:room.tools?JSON.parse(room.tools):defaultToolPolicy(),timer:room.timer?JSON.parse(room.timer):defaultClassTimer(),serverTime:Date.now()});
   if(!section && method==="PATCH") {
@@ -248,7 +257,8 @@ async function api(req,res,path) {
   }
   if(!section && method==="DELETE") {
     if(!teacher) fail(403,"Teacher access is required.");
-    query.remove.run(code);
+    db.exec("BEGIN IMMEDIATE");
+    try{db.prepare("INSERT INTO ended_rooms(code,ended_at) VALUES(?,?)").run(code,Date.now());query.remove.run(code);db.exec("COMMIT");}catch(error){db.exec("ROLLBACK");throw error;}
     return send(res,200,{ended:true});
   }
   if(section==="slides" && method==="POST" && !id) {
@@ -292,11 +302,12 @@ async function api(req,res,path) {
         if(!Array.isArray(value.marks)||value.marks.length>3000)fail(400,"Invalid annotations.");
         let totalPoints=0;
         for(const mark of value.marks){
-          if(!mark||!["pen","highlighter","line","rect","ellipse","arc","path","image","point"].includes(mark.kind)||!Array.isArray(mark.points)||!mark.points.length)fail(400,"Invalid annotation.");
+          if(!mark||!["pen","highlighter","line","rect","ellipse","arc","path","image","point","text"].includes(mark.kind)||!Array.isArray(mark.points)||!mark.points.length)fail(400,"Invalid annotation.");
           if(["line","rect","ellipse","image"].includes(mark.kind)&&mark.points.length!==2)fail(400,"Invalid shape points.");
           totalPoints+=mark.points.length;
           if(totalPoints>100000||mark.points.some(p=>!p||!Number.isFinite(p.x)||!Number.isFinite(p.y)||Math.abs(p.x)>100000||Math.abs(p.y)>100000))fail(400,"Invalid annotation points.");
           if(!Number.isFinite(mark.width)||mark.width<=0||mark.width>60||!Number.isFinite(mark.opacity)||mark.opacity<0||mark.opacity>1)fail(400,"Invalid annotation style.");
+          validateText(mark);
           if(mark.kind==="image"&&(typeof mark.image!=="string"||!/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(mark.image)))fail(400,"Invalid snippet image.");
           if(mark.kind==="arc"&&(!Number.isFinite(mark.radius)||mark.radius<0||mark.radius>10000||!Number.isFinite(mark.start)||!Number.isFinite(mark.sweep)||Math.abs(mark.sweep)>Math.PI*2+.01))fail(400,"Invalid arc.");
         }
