@@ -27,3 +27,17 @@ test('high zoom preserves tiny follow regions without weakening manual frame bou
   assert.deepEqual(visiblePageFrame({left:-5000,top:-2000,width:100000,height:70000},{left:0,top:0,width:800,height:500},700),{x:50,y:20,width:8,height:5});
   assert.equal(normalizeFrame({x:50,y:20,width:8,height:5},700).width,40);
 });
+
+import {preferredSlideFrame,frameForPage} from '../public/presentation-frame.mjs';
+test('custom default frame replaces the factory template and scales vertically for other PDF sizes',()=>{
+  const saved={crop:{x:20,y:10,width:500,height:240},height:500};
+  assert.deepEqual(preferredSlideFrame(saved,1728,864),saved.crop);
+  assert.deepEqual(preferredSlideFrame(saved,1000,750),{x:20,y:15,width:500,height:360});
+  assert.deepEqual(frameForPage({crop:{x:0,y:0,width:700,height:300},height:500},500),{x:0,y:0,width:700,height:300});
+});
+test('factory defaults and explicit full-page preference are distinct',()=>{
+  assert.deepEqual(preferredSlideFrame(null,1728,864),{x:15,y:0,width:390,height:208});
+  assert.equal(preferredSlideFrame(null,612,792),null);
+  assert.equal(preferredSlideFrame({crop:null,height:500},1728,864),null);
+  assert.deepEqual(preferredSlideFrame({crop:{x:NaN,y:0,width:400,height:200},height:500},1728,864),{x:15,y:0,width:390,height:208});
+});

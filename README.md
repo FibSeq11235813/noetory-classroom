@@ -1,4 +1,6 @@
-# Paperdesk Classroom 0.8.2
+# Paperdesk Classroom 0.8.3
+
+See [RELEASE-0.8.3.md](RELEASE-0.8.3.md) for adjustable default frames and the compact focus exit.
 
 See [RELEASE-0.8.2.md](RELEASE-0.8.2.md) for adaptive clean-screen framing.
 

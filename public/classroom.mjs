@@ -6,9 +6,9 @@ import {TOOL_CATALOG,WIDGET_TOOLS,defaultToolPolicy} from "./tool-policy.mjs";
 import {savedPageCount,clearPDFAnnotations,choosePDFMemory} from "./pdf-memory.mjs";
 import {createClassTimer} from "./class-timer.mjs";
 import {icon,iconButton} from "./ui-icons.mjs";
-import {frameForPage,standardSlideFrame} from "./presentation-frame.mjs";
+import {frameForPage,preferredSlideFrame} from "./presentation-frame.mjs";
 import {createGraph} from "./graph.mjs";
-import {createWhiteboard,loadPDF,bytesToBase64} from "./whiteboard.mjs?sync=81";
+import {createWhiteboard,loadPDF,bytesToBase64} from "./whiteboard.mjs?sync=83";
 import {paintMark,loadMarkImages} from "./marks.mjs";
 let sessionTools=defaultToolPolicy();
 const $=id=>document.getElementById(id);
@@ -295,6 +295,28 @@ function scheduleViewportPresentation(){
 }
 $("followClean").onclick=()=>updateFollowMode(!followClean);syncFollowButton();
 $("adaptiveClean").onclick=()=>updateAdaptiveMode(!adaptiveClean);syncAdaptiveButton();
+const framePreferenceKey="paperdesk.teacher.defaultFrame";
+function currentPageDimensions(){return teacherBoard.getSource()?.page?.getViewport({scale:1})??null;}
+function openFrameDefaults(){
+  if(!teacherPageReady)return;
+  const saved=store.get(framePreferenceKey);
+  $("frameDefaultSummary").textContent=saved?(saved.crop===null?"Saved default: full page.":"A custom default frame is saved."):"Factory default: standard teaching area on 24 × 12 PDFs; full page on other PDFs.";
+  $("frameDefaultsDialog").showModal();
+}
+function applyFrameDefault(){
+  const dimensions=currentPageDimensions();if(!dimensions)return;
+  teacherBoard.applyDefaultFrame(preferredSlideFrame(store.get(framePreferenceKey),dimensions.width,dimensions.height));
+  $("frameDefaultsDialog").close();
+}
+$("saveFrameDefault").onclick=()=>{
+  const dimensions=currentPageDimensions();if(!dimensions)return;
+  const crop=followClean?teacherBoard.getVisibleFrame():teacherBoard.getCrop();
+  if(followClean&&!crop){$("frameDefaultSummary").textContent="Make the teaching page visible before saving.";return;}
+  if(!store.set(framePreferenceKey,{crop,height:dimensions.height/dimensions.width*1000})){$("frameDefaultSummary").textContent="Browser storage is unavailable; default not saved.";return;}
+  applyFrameDefault();
+};
+$("applyFrameDefault").onclick=applyFrameDefault;
+$("resetFrameDefault").onclick=()=>{store.remove(framePreferenceKey);applyFrameDefault();};
 function syncCleanTimer(timer,serverTime){cleanTimerState={type:"timer",timer,serverTime};presentationChannel.postMessage(cleanTimerState);}
 const teacherBoard=createWhiteboard($("teacherBoard"),{teacher:true,classTimer:true,onChange:(marks)=>{
   if(currentTeacherKey)store.set(currentTeacherKey,{version:3,marks,crop:teacherBoard.getCrop()});
@@ -302,7 +324,7 @@ const teacherBoard=createWhiteboard($("teacherBoard"),{teacher:true,classTimer:t
 },onCropChange:(crop,height)=>{
   if(fileKey)store.set("paperdesk.teacher.frame."+fileKey,{crop,height});
   if(!followClean&&currentTeacherKey===presentedKey){lockedCrop=crop;scheduleInkPresentation();}
-},onManualFrame:()=>{updateFollowMode(false,{manual:true});if(currentTeacherKey===presentedKey&&presentationState){lockedCrop=presentationState.crop;teacherBoard.setManualFrame(lockedCrop);adaptiveFraming.reset(lockedCrop,teacherBoard.getDisplayMarks());}},onViewportChange:scheduleViewportPresentation,onPreview:()=>{if(currentTeacherKey===presentedKey)scheduleInkPresentation();if(teacherBoard.getToolOverlay())scheduleToolPresentation();}});
+},onFrameDefaults:openFrameDefaults,onManualFrame:()=>{updateFollowMode(false,{manual:true});if(currentTeacherKey===presentedKey&&presentationState){lockedCrop=presentationState.crop;teacherBoard.setManualFrame(lockedCrop);adaptiveFraming.reset(lockedCrop,teacherBoard.getDisplayMarks());}},onViewportChange:scheduleViewportPresentation,onPreview:()=>{if(currentTeacherKey===presentedKey)scheduleInkPresentation();if(teacherBoard.getToolOverlay())scheduleToolPresentation();}});
 const studentBoard=createWhiteboard($("studentBoard"),{classTimer:true,onChange:(marks,view)=>{
   if(state.current===null)return;
   const saved=store.set(workKey(),{version:3,marks});
@@ -432,9 +454,9 @@ async function renderPage(){
     let pdfFrame=store.get(frameKey);
     // Adopt an older page-specific frame once, then use the shared PDF setting.
     if(pdfFrame===null&&saved.crop){pdfFrame={crop:saved.crop,height};store.set(frameKey,pdfFrame);}
-    const defaultCrop=standardSlideFrame(viewport.width,viewport.height);
+    const defaultCrop=preferredSlideFrame(store.get(framePreferenceKey),viewport.width,viewport.height);
     const crop=pdfFrame===null?defaultCrop:frameForPage(pdfFrame,height);
-    await teacherBoard.setSource({page,bytes:pdfBytes,pageNumber:state.page},saved.marks||[],{crop,defaultCrop});
+    await teacherBoard.setSource({page,bytes:pdfBytes,pageNumber:state.page},saved.marks||[],{crop});
     if(version!==state.render)return;
     $("sourcePage").textContent="Page "+state.page+" / "+state.pdf.numPages;
     $("pageJump").disabled=false;$("pageJump").max=state.pdf.numPages;$("pageJump").value=state.page;
@@ -450,8 +472,12 @@ for(const [id,panel] of flyouts){$(id).onclick=()=>{const open=$(panel).hidden;c
 for(const [,panel] of flyouts){const close=document.createElement('button');close.type='button';close.className='flyout-close';close.textContent='Close ×';close.onclick=closeFlyouts;$(panel).prepend(close);}
 const picker=mountParticipation($("participationDialog"),{room:()=>state.room,joined:()=>lastTeacherStudents.map(s=>s.name)});
 $("pickerToggle").onclick=()=>{closeFlyouts();picker.open();};
-function focusWorkspace(on){document.body.classList.toggle('workspace-focus',on);$("focusWorkspace").setAttribute('aria-pressed',String(on));$("restoreWorkspace").hidden=!on;closeFlyouts();}
-$("focusWorkspace").onclick=()=>focusWorkspace(true);$("restoreWorkspace").onclick=()=>focusWorkspace(false);
+// Reuse existing horizontal control bars rather than adding a dedicated row.
+const focusExitButtons=[ $("teacherBoard").querySelector(".board-footer"), $("teacherGraph").querySelector(".graph-navigation") ].map((bar,index)=>{
+  const exit=document.createElement("button");exit.type="button";exit.id=index?"restoreGraphWorkspace":"restoreWorkspace";exit.className="focus-exit";exit.textContent="Exit workspace focus";exit.hidden=true;exit.onclick=()=>focusWorkspace(false);bar.append(exit);return exit;
+});
+function focusWorkspace(on){document.body.classList.toggle('workspace-focus',on);$("focusWorkspace").setAttribute('aria-pressed',String(on));for(const exit of focusExitButtons)exit.hidden=!on;closeFlyouts();}
+$("focusWorkspace").onclick=()=>focusWorkspace(true);
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.querySelector('dialog[open]')){if(document.body.classList.contains('workspace-focus'))focusWorkspace(false);else closeFlyouts();}});
 $("pageJump").onchange=()=>{
   if(!state.pdf)return;

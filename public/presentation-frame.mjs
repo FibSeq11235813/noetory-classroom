@@ -40,3 +40,15 @@ export function visiblePageFrame(page,viewport,height){
   const round=value=>Math.round(value*100)/100;
   return normalizeFrame({x:round((left-page.left)*1000/page.width),y:round((top-page.top)*height/page.height),width:round((right-left)*1000/page.width),height:round((bottom-top)*height/page.height)},height,.01);
 }
+
+// A saved default is relative to page height, like the PDF-specific frame.
+// An explicit null crop means full page; an absent or invalid setting means factory.
+export function preferredSlideFrame(saved,width,height){
+  const logicalHeight=height/width*1000;
+  if(saved && Number.isFinite(saved.height) && saved.height>0){
+    if(saved.crop===null)return null;
+    const preferred=frameForPage(saved,logicalHeight);
+    if(preferred)return preferred;
+  }
+  return standardSlideFrame(width,height);
+}

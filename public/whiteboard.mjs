@@ -38,7 +38,7 @@ export function bytesToBase64(bytes){
   for(let offset=0;offset<bytes.length;offset+=32768)value+=String.fromCharCode(...bytes.subarray(offset,offset+32768));
   return btoa(value);
 }
-export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropChange=()=>{},onViewportChange=()=>{},onManualFrame=()=>{},classTimer=false,readOnly=false,autoFitOnResize=readOnly,teacher=false}={}){
+export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropChange=()=>{},onViewportChange=()=>{},onManualFrame=()=>{},onFrameDefaults=()=>{},classTimer=false,readOnly=false,autoFitOnResize=readOnly,teacher=false}={}){
   root.classList.add("whiteboard-workspace");
   root.innerHTML=`
     <div class="board-tools" ${readOnly?"hidden":""}>
@@ -59,7 +59,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
         <button class="board-fit">Fit page</button><button class="board-width">Fit width</button>
         <label ${teacher?"hidden":""}><input class="board-scratch" type="checkbox">Extra scratch space</label>
         <button class="board-timer-toggle">Timer</button>
-        <button class="frame-toggle" aria-pressed="false" ${teacher?"":"hidden"}>Adjust clean-screen frame</button><button class="frame-standard" hidden>Standard slide view</button><button class="frame-reset" ${teacher?"":"hidden"}>Full page on clean screen</button>
+        <button class="frame-toggle" aria-pressed="false" ${teacher?"":"hidden"}>Adjust clean-screen frame</button><button class="frame-standard" ${teacher?"":"hidden"}>Default frame settings</button><button class="frame-reset" ${teacher?"":"hidden"}>Full page on clean screen</button>
       </div>
       <div class="text-tools actions" hidden><label>Text <textarea class="text-value" rows="2" placeholder="Type text, then click on the page"></textarea></label><label>Size <input class="text-size" type="number" min="6" max="100" value="24"></label><label>Align <select class="text-align"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label><span>Click to place text. Select it and drag a corner sideways to wrap or widen the box.</span></div>
       <div class="geometry-tools actions" hidden><span class="geometry-help"></span><label>Radius <input class="guide-radius" type="number" min="10" max="1000" value="100"></label><label class="rotation-label">Rotation ° <input class="guide-rotation" type="number" value="0"></label><label class="ray-label"><input class="guide-ray" type="checkbox">Draw ray</label><span class="compass-controls actions"><button class="compass-lock" aria-pressed="false">Lock pin</button><button class="compass-place">Place pin</button><label>Tip <select class="compass-tip"><option value="pencil">Pencil</option><option value="marker">Marker</option><option value="highlighter">Highlighter</option></select></label></span><button class="guide-circle">Draw full circle</button><output class="guide-angle"></output></div>
@@ -74,7 +74,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
   const surface=find(".native-viewport");surface.before(boardStage);boardStage.append(surface,find(".tool-rail"));
   if(readOnly)find(".tool-rail").hidden=true;
   for(const button of root.querySelectorAll("[data-ink-tool]"))iconButton(button,button.dataset.inkTool);
-  for(const [selector,name] of [[".selection-delete","trash"],[".ink-undo","undo"],[".ink-redo","redo"],[".board-out","minus"],[".board-in","plus"],[".board-fit","fit"],[".board-width","width"],[".board-timer-toggle","timer"],[".frame-toggle","frame"],[".frame-standard","zoom"],[".frame-reset","screen"]])iconButton(find(selector),name);
+  for(const [selector,name] of [[".selection-delete","trash"],[".ink-undo","undo"],[".ink-redo","redo"],[".board-out","minus"],[".board-in","plus"],[".board-fit","fit"],[".board-width","width"],[".board-timer-toggle","timer"],[".frame-toggle","frame"],[".frame-standard","settings"],[".frame-reset","screen"]])iconButton(find(selector),name);
   const settingsRow=find(".board-tools > .actions"),advanced=document.createElement("details");
   advanced.className="advanced-ink-settings";
   advanced.innerHTML=`<summary title="Input and ink settings" aria-label="Input and ink settings">${icon("settings")}</summary><div class="advanced-ink-content"></div>`;
@@ -101,7 +101,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
   let selectedObjects=new Set();
   let zoom=1,scale=1,tool="pen",renderTask=null,generation=0,renderTimer,drawFrame,baseWidth=700,sceneVersion=0;
   let tile={x:0,y:0,width:1,height:1,dpr:1},renderedTile=null;
-  let pointerInput,frameInput,inputCheck,crop=null,editingFrame=false,frameDrag=null,eraserAt=null,standardCrop=null,initialRegion=null,selectionCallback=null,pendingSnippet=null,widthAdjustment=null;
+  let pointerInput,frameInput,inputCheck,crop=null,editingFrame=false,frameDrag=null,eraserAt=null,initialRegion=null,selectionCallback=null,pendingSnippet=null,widthAdjustment=null;
   const cropChanged=()=>onCropChange(clone(crop),originalHeight);
   const clone=value=>JSON.parse(JSON.stringify(value));
   const radius=()=>clamp(Number(find(".guide-radius").value)||100,10,1000);
@@ -263,9 +263,8 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     scheduleRender();
   }
   find(".frame-standard").onclick=()=>{
-    if(!standardCrop)return;
-    onManualFrame();cancel();crop={...standardCrop};editingFrame=false;positionFrame();cropChanged();zoomToRegion(crop);changed();
-    status("Standard slide area selected for this PDF and the clean screen.");
+    if(!source){status("Open a page first.");return;}
+    onFrameDefaults();
   };
   function positionFrame(){
     frameElement.hidden=!teacher||!editingFrame||!crop;
@@ -276,7 +275,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
   }
   find(".frame-toggle").onclick=()=>{
     if(!source){status("Open a page first.");return;}
-    onManualFrame();cancel();editingFrame=!editingFrame;
+    if(!editingFrame)onManualFrame();cancel();editingFrame=!editingFrame;
     if(editingFrame&&!crop)crop={x:100,y:originalHeight*.15,width:800,height:originalHeight*.7};
     positionFrame();positionEraser();cropChanged();changed();status(editingFrame?"Move the frame by dragging inside it. Drag a corner to resize. Only the framed area appears on the clean screen.":"Frame hidden. The clean screen keeps the selected area.");
   };
@@ -760,8 +759,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     originalHeight=page?page.getViewport({scale:1}).height/page.getViewport({scale:1}).width*1000:next.image.naturalHeight/next.image.naturalWidth*1000;
     logicalHeight=originalHeight+Math.max(220,430);
     initialRegion=normalizeFrame(view.initialRegion,originalHeight);
-    crop=normalizeFrame(view.crop,originalHeight,readOnly?.01:40);standardCrop=normalizeFrame(view.defaultCrop,originalHeight);
-    find(".frame-standard").hidden=!teacher||!standardCrop;
+    crop=normalizeFrame(view.crop,originalHeight,readOnly?.01:40);
     editingFrame=false;positionFrame();
     marks=Array.isArray(initial)?initial.map(mark=>mark.kind?clone(mark):{
       kind:mark.tool||"pen",points:mark.points.map(([x,y])=>({x:x*1000,y:y*logicalHeight,p:.5})),
@@ -834,6 +832,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     snapshotRegion,fitDefaultView:()=>{if(initialRegion)zoomToRegion(initialRegion);else fit();},snapshot,nativePDF,getMarks:()=>clone(marks),
     setMarks:value=>{marks=clone(value);void loadMarkImages(marks).then(redraw).catch(console.error);redraw();},
     getCrop:()=>clone(crop),getVisibleFrame,isEditingFrame:()=>editingFrame,
+    applyDefaultFrame:value=>{if(!source)return;onManualFrame();cancel();crop=normalizeFrame(value,originalHeight);editingFrame=false;positionFrame();positionEraser();cropChanged();if(crop)zoomToRegion(crop);else fit();changed();},
     setManualFrame:value=>{crop=normalizeFrame(value,originalHeight);positionFrame();},
     exitFrameEdit:()=>{editingFrame=false;positionFrame();positionEraser();},
     setCrop:value=>{const next=normalizeFrame(value,originalHeight,readOnly?.01:40);if(JSON.stringify(crop)===JSON.stringify(next))return;crop=next;if(readOnly)fit();else positionFrame();},
