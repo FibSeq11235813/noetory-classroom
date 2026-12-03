@@ -6,7 +6,7 @@ import {TOOL_CATALOG,WIDGET_TOOLS,defaultToolPolicy} from "./tool-policy.mjs";
 import {savedPageCount,clearPDFAnnotations,choosePDFMemory} from "./pdf-memory.mjs";
 import {createClassTimer} from "./class-timer.mjs";
 import {icon,iconButton} from "./ui-icons.mjs";
-import {frameForPage,preferredSlideFrame} from "./presentation-frame.mjs";
+import {frameForPage,preferredSlideFrame,standardSlideFrame} from "./presentation-frame.mjs?sync=84";
 import {createGraph} from "./graph.mjs";
 import {createWhiteboard,loadPDF,bytesToBase64} from "./whiteboard.mjs?sync=83";
 import {paintMark,loadMarkImages} from "./marks.mjs";
@@ -300,7 +300,7 @@ function currentPageDimensions(){return teacherBoard.getSource()?.page?.getViewp
 function openFrameDefaults(){
   if(!teacherPageReady)return;
   const saved=store.get(framePreferenceKey);
-  $("frameDefaultSummary").textContent=saved?(saved.crop===null?"Saved default: full page.":"A custom default frame is saved."):"Factory default: standard teaching area on 24 × 12 PDFs; full page on other PDFs.";
+  $("frameDefaultSummary").textContent=saved?(saved.crop===null?"Default: full page.":"Your default frame is saved."):"Default: compact teaching area on 24 × 12 PDFs; full page on other PDFs.";
   $("frameDefaultsDialog").showModal();
 }
 function applyFrameDefault(){
@@ -316,7 +316,6 @@ $("saveFrameDefault").onclick=()=>{
   applyFrameDefault();
 };
 $("applyFrameDefault").onclick=applyFrameDefault;
-$("resetFrameDefault").onclick=()=>{store.remove(framePreferenceKey);applyFrameDefault();};
 function syncCleanTimer(timer,serverTime){cleanTimerState={type:"timer",timer,serverTime};presentationChannel.postMessage(cleanTimerState);}
 const teacherBoard=createWhiteboard($("teacherBoard"),{teacher:true,classTimer:true,onChange:(marks)=>{
   if(currentTeacherKey)store.set(currentTeacherKey,{version:3,marks,crop:teacherBoard.getCrop()});

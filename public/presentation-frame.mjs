@@ -27,7 +27,8 @@ export function frameForPage(saved,height){
 // Tyler's 24 × 12 inch template: the small slide panel at the upper left.
 export function standardSlideFrame(width,height){
   if(Math.abs(width-1728)>17.28||Math.abs(height-864)>8.64)return null;
-  return {x:15,y:0,width:390,height:208};
+  // Measured from the preferred teaching region shown in the Dec. 3 screenshot.
+  return {x:65,y:4,width:305,height:158};
 }
 
 // The intersection of the teacher's actual viewport and page, in PDF coordinates.
@@ -42,7 +43,7 @@ export function visiblePageFrame(page,viewport,height){
 }
 
 // A saved default is relative to page height, like the PDF-specific frame.
-// An explicit null crop means full page; an absent or invalid setting means factory.
+// An explicit null crop means full page; otherwise use the built-in starting region until a preference is saved.
 export function preferredSlideFrame(saved,width,height){
   const logicalHeight=height/width*1000;
   if(saved && Number.isFinite(saved.height) && saved.height>0){

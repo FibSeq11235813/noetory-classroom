@@ -29,15 +29,33 @@ test('high zoom preserves tiny follow regions without weakening manual frame bou
 });
 
 import {preferredSlideFrame,frameForPage} from '../public/presentation-frame.mjs';
-test('custom default frame replaces the factory template and scales vertically for other PDF sizes',()=>{
+test('saved default frame replaces the initial template and scales vertically for other PDF sizes',()=>{
   const saved={crop:{x:20,y:10,width:500,height:240},height:500};
   assert.deepEqual(preferredSlideFrame(saved,1728,864),saved.crop);
   assert.deepEqual(preferredSlideFrame(saved,1000,750),{x:20,y:15,width:500,height:360});
   assert.deepEqual(frameForPage({crop:{x:0,y:0,width:700,height:300},height:500},500),{x:0,y:0,width:700,height:300});
 });
-test('factory defaults and explicit full-page preference are distinct',()=>{
-  assert.deepEqual(preferredSlideFrame(null,1728,864),{x:15,y:0,width:390,height:208});
+test('compact screenshot-based starting frame and explicit full-page preference are distinct',()=>{
+  assert.deepEqual(preferredSlideFrame(null,1728,864),{x:65,y:4,width:305,height:158});
   assert.equal(preferredSlideFrame(null,612,792),null);
   assert.equal(preferredSlideFrame({crop:null,height:500},1728,864),null);
-  assert.deepEqual(preferredSlideFrame({crop:{x:NaN,y:0,width:400,height:200},height:500},1728,864),{x:15,y:0,width:390,height:208});
+  assert.deepEqual(preferredSlideFrame({crop:{x:NaN,y:0,width:400,height:200},height:500},1728,864),{x:65,y:4,width:305,height:158});
+});
+
+import {readFileSync} from 'node:fs';
+import {standardSlideFrame} from '../public/presentation-frame.mjs';
+test('student native PDF, compatibility preview and submission viewer import the same frame helper',()=>{
+  const source=readFileSync(new URL('../public/classroom.mjs',import.meta.url),'utf8');
+  assert.match(source,/import\s*\{[^}]*\bstandardSlideFrame\b[^}]*\}\s*from\s*"\.\/presentation-frame\.mjs(?:\?[^"]*)?"/);
+  assert.equal((source.match(/standardSlideFrame\(/g)||[]).length,3);
+  assert.deepEqual(standardSlideFrame(1728,864),{x:65,y:4,width:305,height:158});
+  assert.equal(standardSlideFrame(612,792),null);
+});
+test('default settings expose one persistent preference without a factory reset action',()=>{
+  const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
+  const source=readFileSync(new URL('../public/classroom.mjs',import.meta.url),'utf8');
+  assert.doesNotMatch(html,/resetFrameDefault|Restore factory default/);
+  assert.doesNotMatch(source,/resetFrameDefault/);
+  assert.match(html,/id="saveFrameDefault"/);
+  assert.match(html,/id="applyFrameDefault"/);
 });
