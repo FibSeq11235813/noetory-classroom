@@ -1,4 +1,6 @@
-# Paperdesk Classroom 0.8.1
+# Paperdesk Classroom 0.8.2
+
+See [RELEASE-0.8.2.md](RELEASE-0.8.2.md) for adaptive clean-screen framing.
 
 See [RELEASE-0.8.1.md](RELEASE-0.8.1.md) for the consolidated update, controls, verification and rollout notes.
 

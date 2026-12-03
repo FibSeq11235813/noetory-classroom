@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Paperdesk Classroom</title><link rel="stylesheet" href="/classroom.css?sync=81"><script src="/vendor/pdf-lib.min.js"></script><script type="module" src="/classroom.mjs?sync=81"></script></head>
+<title>Paperdesk Classroom</title><link rel="stylesheet" href="/classroom.css?sync=82"><script src="/vendor/pdf-lib.min.js"></script><script type="module" src="/classroom.mjs?sync=82"></script></head>
 <body>
 <header><a class="brand" href="/">Paperdesk<span> Classroom</span></a><span id="connection" role="status"></span></header>
 <main>
@@ -26,7 +26,7 @@
   </div>
   <div class="teacher-layout">
     <section class="panel preview">
-      <div class="teacher-workbar"><div class="actions view-tabs"><button id="teacherSlideTab" aria-pressed="true">Slides</button><button id="teacherGraphTab" aria-pressed="false">Graph</button><button id="followClean" class="follow-clean" aria-pressed="true" title="Toggle whether the clean screen follows your current page, pan and zoom">Follow view: On</button></div>
+      <div class="teacher-workbar"><div class="actions view-tabs"><button id="teacherSlideTab" aria-pressed="true">Slides</button><button id="teacherGraphTab" aria-pressed="false">Graph</button><button id="followClean" class="follow-clean" aria-pressed="true" title="Toggle whether the clean screen follows your current page, pan and zoom">Follow view: On</button><button id="adaptiveClean" aria-pressed="false" title="Expand the clean-screen frame for new annotations">Expand ink: Off</button></div>
         <div id="teacherPdfNav" class="pdf-navigation" role="toolbar" aria-label="PDF navigation and sharing">
           <label class="pdf-upload" title="Open PDF"><span id="uploadIcon"></span><span>Open PDF</span><input type="file" id="pdf" accept=".pdf,application/pdf"></label>
           <div class="page-navigation"><button id="prev" disabled>Previous page</button><output id="sourcePage">No PDF open</output><label class="page-jump-label">Go to <input id="pageJump" type="number" min="1" value="1" aria-label="Go to PDF page" disabled></label><button id="next" disabled>Next page</button></div>
@@ -38,7 +38,7 @@
       <div id="teacherGraphPanel" hidden><h2>Graph desk</h2><div id="teacherGraph"></div><button id="revealGraph" class="primary">Reveal graph to class</button></div>
     </section>
     <aside class="sidebar" id="classPanel" hidden>
-      <section class="panel"><h2>Class controls</h2><label class="student-link-label">Student join link<input id="joinLink" aria-label="Student join link" readonly></label><p>Follow view mirrors your current teaching canvas on the clean screen. Turn it off to keep the projected page and framing fixed while you work privately. Reveal gives students their own copy.</p><button id="example">Open example deck</button></section>
+      <section class="panel"><h2>Class controls</h2><label class="student-link-label">Student join link<input id="joinLink" aria-label="Student join link" readonly></label><p>Follow view mirrors your current teaching canvas on the clean screen. Turn it off to keep the projected page fixed while you work privately. Enable Expand ink to grow the projected region for new annotations; turn both off to lock the view. Reveal gives students their own copy.</p><button id="example">Open example deck</button></section>
       <section class="panel live-monitor-panel">
         <div class="heading compact"><div><h2>Live students</h2><p id="studentCount">No students joined</p></div></div>
         <p id="monitorEmpty">Students appear here when they join. Click a student to inspect their current work.</p>

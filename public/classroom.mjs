@@ -1,3 +1,4 @@
+import {createAdaptiveFraming} from "./adaptive-frame.mjs";
 import {mountParticipation} from "./participation.mjs";
 import {createLiveViewport} from "./live-viewport.mjs";
 import {capturePresentationTools,watchPresentationTools} from "./presentation-tools.mjs?sync=81";
@@ -238,9 +239,30 @@ const presentName=Array.from(crypto.getRandomValues(new Uint8Array(16)),value=>v
 const presentationChannel=new BroadcastChannel("paperdesk-present-"+presentName);
 let presentationWindow,cleanTimerState=null;
 let followClean=store.get("paperdesk.teacher.followClean",true)!==false,teacherPageReady=false,lockedCrop=null,lockedGraphCamera=null,viewportTimer=null;
+let adaptiveClean=store.get("paperdesk.teacher.adaptiveClean",false)===true;
+const adaptiveFraming=createAdaptiveFraming();
+function syncAdaptiveButton(){
+  const button=$("adaptiveClean");button.setAttribute("aria-pressed",String(adaptiveClean));button.textContent=adaptiveClean?"Expand ink: On":"Expand ink: Off";
+  button.title=adaptiveClean?"Automatically expand the clean-screen frame for new annotations. Click to stop expanding.":"Expand the clean-screen frame when new annotations extend outside it.";
+}
+function presentationBaseCrop(){
+  return followClean?(teacherBoard.getVisibleFrame()??presentationState?.crop??null):(teacherBoard.isEditingFrame()?teacherBoard.getCrop():lockedCrop);
+}
+function nextPresentationCrop(marks){
+  return adaptiveFraming.update(presentationBaseCrop(),marks,presentationState?.height??teacherBoard.getLogicalHeight(),{enabled:adaptiveClean&&!teacherBoard.isEditingFrame()});
+}
+function updateAdaptiveMode(value){
+  if(adaptiveClean===value)return;
+  adaptiveClean=value;store.set("paperdesk.teacher.adaptiveClean",value);syncAdaptiveButton();
+  if(currentTeacherKey!==presentedKey||!teacherPageReady||!presentationState||presentedKey==="graph")return;
+  // Lock the expanded region rather than snapping back when expansion stops.
+  if(!followClean&&!teacherBoard.isEditingFrame())lockedCrop=presentationState.crop;
+  adaptiveFraming.reset(presentationBaseCrop(),teacherBoard.getDisplayMarks());
+  scheduleInkPresentation();
+}
 function syncFollowButton(){
   const button=$("followClean");button.setAttribute("aria-pressed",String(followClean));button.textContent=followClean?"Follow view: On":"Follow view: Off";
-  button.title=followClean?"Clean screen follows the active canvas. Click to lock the current view.":"Clean screen view is locked. Click to follow the active canvas.";
+  button.title=followClean?"Clean screen follows the active canvas. Click to lock the current view.":"Clean screen keeps its current region unless Expand ink is enabled. Click to follow the active canvas.";
 }
 function updateFollowMode(value,{manual=false}={}){
   if(followClean===value)return;
@@ -249,6 +271,7 @@ function updateFollowMode(value,{manual=false}={}){
     else lockedCrop=presentationState?.crop??null;
   }
   followClean=value;store.set("paperdesk.teacher.followClean",value);syncFollowButton();
+  if(currentTeacherKey===presentedKey&&teacherPageReady&&presentedKey!=="graph")adaptiveFraming.reset(presentationBaseCrop(),teacherBoard.getDisplayMarks());
   if(value){teacherBoard.exitFrameEdit();followActiveCanvas();}
 }
 function graphCamera(){const {center,units}=teacherGraph.getState();return {center,units};}
@@ -265,11 +288,13 @@ function scheduleViewportPresentation(){
   if(!followClean||teacherView!=="Slide"||!teacherPageReady||currentTeacherKey!==presentedKey||viewportTimer!==null)return;
   viewportTimer=setTimeout(()=>{viewportTimer=null;
     if(!followClean||teacherView!=="Slide"||!teacherPageReady||currentTeacherKey!==presentedKey||!presentationState)return;
-    const crop=teacherBoard.getVisibleFrame();if(!crop||JSON.stringify(crop)===JSON.stringify(presentationState.crop))return;
+    if(!teacherBoard.getVisibleFrame())return;
+    const crop=nextPresentationCrop(teacherBoard.getDisplayMarks());if(JSON.stringify(crop)===JSON.stringify(presentationState.crop))return;
     presentationState.crop=crop;presentationChannel.postMessage({type:"viewport",sourceKey:presentedKey,crop});
   },75);
 }
 $("followClean").onclick=()=>updateFollowMode(!followClean);syncFollowButton();
+$("adaptiveClean").onclick=()=>updateAdaptiveMode(!adaptiveClean);syncAdaptiveButton();
 function syncCleanTimer(timer,serverTime){cleanTimerState={type:"timer",timer,serverTime};presentationChannel.postMessage(cleanTimerState);}
 const teacherBoard=createWhiteboard($("teacherBoard"),{teacher:true,classTimer:true,onChange:(marks)=>{
   if(currentTeacherKey)store.set(currentTeacherKey,{version:3,marks,crop:teacherBoard.getCrop()});
@@ -277,7 +302,7 @@ const teacherBoard=createWhiteboard($("teacherBoard"),{teacher:true,classTimer:t
 },onCropChange:(crop,height)=>{
   if(fileKey)store.set("paperdesk.teacher.frame."+fileKey,{crop,height});
   if(!followClean&&currentTeacherKey===presentedKey){lockedCrop=crop;scheduleInkPresentation();}
-},onManualFrame:()=>{updateFollowMode(false,{manual:true});if(currentTeacherKey===presentedKey&&lockedCrop)teacherBoard.setManualFrame(lockedCrop);},onViewportChange:scheduleViewportPresentation,onPreview:()=>{if(currentTeacherKey===presentedKey)scheduleInkPresentation();if(teacherBoard.getToolOverlay())scheduleToolPresentation();}});
+},onManualFrame:()=>{updateFollowMode(false,{manual:true});if(currentTeacherKey===presentedKey&&presentationState){lockedCrop=presentationState.crop;teacherBoard.setManualFrame(lockedCrop);adaptiveFraming.reset(lockedCrop,teacherBoard.getDisplayMarks());}},onViewportChange:scheduleViewportPresentation,onPreview:()=>{if(currentTeacherKey===presentedKey)scheduleInkPresentation();if(teacherBoard.getToolOverlay())scheduleToolPresentation();}});
 const studentBoard=createWhiteboard($("studentBoard"),{classTimer:true,onChange:(marks,view)=>{
   if(state.current===null)return;
   const saved=store.set(workKey(),{version:3,marks});
@@ -331,7 +356,7 @@ function scheduleInkPresentation(){
     inkPresentationTimer=undefined;
     if(currentTeacherKey!==presentedKey||!teacherPageReady)return;
     const marks=teacherBoard.getDisplayMarks();
-    const crop=followClean?(teacherBoard.getVisibleFrame()??presentationState?.crop??null):(teacherBoard.isEditingFrame()?teacherBoard.getCrop():lockedCrop);
+    const crop=nextPresentationCrop(marks);
     if(presentationState){presentationState.marks=marks;presentationState.crop=crop;}
     presentationChannel.postMessage({type:"marks",sourceKey:presentedKey,marks,crop});
   },35);
@@ -357,6 +382,7 @@ function presentCurrentPage(){
   const scene=teacherBoard.presentation();if(!scene||!teacherPageReady)return;
   if(followClean)scene.crop=teacherBoard.getVisibleFrame()??scene.crop;
   else lockedCrop=scene.crop;
+  adaptiveFraming.reset(scene.crop,scene.marks);
   presentedKey=currentTeacherKey;presentationState={type:"source",sourceKey:presentedKey,...scene,label:"Page "+state.page};
   presentationChannel.postMessage(presentationState);sendPresentationTools();
   $("connection").textContent="Presenting "+$("sourcePage").textContent;
