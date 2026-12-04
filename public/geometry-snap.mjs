@@ -1,3 +1,4 @@
+import {nearestPlaneLattice} from "./coordinate-plane.mjs";
 const EPS=1e-8,TAU=2*Math.PI;
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const sub=(a,b)=>({x:a.x-b.x,y:a.y-b.y});
@@ -10,9 +11,13 @@ function circle(mark){if(mark.kind==='arc'&&mark.radius>EPS)return {center:mark.
 function lineLine(a,b,c,d){const u=sub(b,a),v=sub(d,c),w=sub(c,a),det=cross(u,v);if(Math.abs(det)<EPS)return [];const t=cross(w,v)/det,q=cross(w,u)/det;return t>=-EPS&&t<=1+EPS&&q>=-EPS&&q<=1+EPS?[along(a,u,t)]:[];}
 function lineCircle(a,b,c){const v=sub(b,a),w=sub(a,c.center),A=dot(v,v),B=2*dot(v,w),C=dot(w,w)-c.radius*c.radius,D=B*B-4*A*C;if(A<EPS||D<-EPS)return [];const r=Math.sqrt(Math.max(0,D));return [(-B-r)/(2*A),(-B+r)/(2*A)].filter(t=>t>=-EPS&&t<=1+EPS).map(t=>along(a,v,t)).filter(p=>onCircle(c,p));}
 function circleCircle(a,b){const d=dist(a.center,b.center);if(d<EPS||d>a.radius+b.radius+EPS||d<Math.abs(a.radius-b.radius)-EPS)return [];const x=(d*d+a.radius*a.radius-b.radius*b.radius)/(2*d),h=Math.sqrt(Math.max(0,a.radius*a.radius-x*x)),u={x:(b.center.x-a.center.x)/d,y:(b.center.y-a.center.y)/d},p=along(a.center,u,x),v={x:-u.y,y:u.x};return [along(p,v,h),along(p,v,-h)].filter(p=>onCircle(a,p)&&onCircle(b,p));}
-export function snapGeometry(at,marks,tolerance,{lines=true}={}){
+export function snapGeometry(at,marks,tolerance,{lines=true,lattice=false}={}){
  let best=null,distance=tolerance;
  const consider=p=>{if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.y))return;const d=dist(at,p);if(d<=distance){best={x:p.x,y:p.y};distance=d;}};
+ if(lattice){
+  for(const mark of marks)if(mark.kind==='coordinatePlane')consider(nearestPlaneLattice(at,mark));
+  if(best)return {point:best,target:true,kind:'lattice'};
+ }
  // Only primitives near the pointer can contribute a nearby intersection.
  const segments=[],circles=[];
  for(const mark of marks){const [a,b]=mark.points||[];if(!a)continue;if(mark.kind==='line'&&b){if(at.x>=Math.min(a.x,b.x)-tolerance&&at.x<=Math.max(a.x,b.x)+tolerance&&at.y>=Math.min(a.y,b.y)-tolerance&&at.y<=Math.max(a.y,b.y)+tolerance)segments.push([a,b]);}const c=circle(mark);if(c&&Math.abs(dist(at,c.center)-c.radius)<=tolerance)circles.push(c);}

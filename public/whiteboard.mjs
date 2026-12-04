@@ -77,6 +77,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
         <label title="Distance between ticks on the vertical axis">Y spacing <input data-plane="ySpacing" type="number" min=".001" step="any" max="10000"></label>
         <label title="Value represented by each horizontal tick">X interval <input data-plane="xStep" type="number" min=".001" max="10000" step="any"></label>
         <label title="Value represented by each vertical tick">Y interval <input data-plane="yStep" type="number" min=".001" max="10000" step="any"></label>
+        <label>Snap interval <select data-plane="snapDivisions"><option value="1">Full</option><option value="2">Half</option><option value="4">Quarter</option></select></label>
         <label><input data-plane="grid" type="checkbox">Grid</label>
         <label><input data-plane="labels" type="checkbox">Labels</label>
       </div>
@@ -159,13 +160,18 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     if(shownPlane===values)return;
     shownPlane=values;
     for(const field of planeFields){
-      if(field.type==="checkbox")field.checked=values[field.dataset.plane];
-      else field.value=Number(values[field.dataset.plane].toPrecision(8));
+      const key=field.dataset.plane,value=values[key]??planeDefaults[key];
+      if(field.type==="checkbox")field.checked=value;
+      else if(key==="snapDivisions")field.value=String(value);
+      else field.value=Number(value.toPrecision(8));
     }
   }
   for(const field of planeFields)field.onchange=()=>{
     const plane=selectedPlane(),key=field.dataset.plane;
-    const value=field.type==="checkbox"?field.checked:clamp(field.valueAsNumber||planeDefaults[key],Number(field.min),Number(field.max));
+    let value;
+    if(field.type==="checkbox")value=field.checked;
+    else if(key==="snapDivisions")value=Number(field.value);
+    else value=clamp(field.valueAsNumber||planeDefaults[key],Number(field.min),Number(field.max));
     const settings={...(plane?.plane||nextPlane),[key]:value};
     if(plane){
       const updated={...plane,plane:settings};
@@ -195,7 +201,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
   find(".selection-delete").onclick=deleteSelection;
   find(".selection-delete").title="Delete selected (Delete / Backspace)";
   function snapPoint(at,lines=true){
-    const result=find(".object-snap").checked?snapGeometry(at,marks,12/scale,{lines}):{point:at,target:false};
+    const result=find(".object-snap").checked?snapGeometry(at,marks,12/scale,{lines,lattice:["line","point"].includes(tool)}):{point:at,target:false};
     snapIndicator=result.target?result.point:null;return result.point;
   }
   function geometry(){
@@ -529,8 +535,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
   }
   function previewSnap(event){
     if(readOnly||!source||gesture||pendingSnippet||!allowedTools[tool]||!["line","point","compass"].includes(tool)||event.buttons)return;
-    const at=point(event);if(!at)return;const previous=snapIndicator;const result=find(".object-snap").checked?snapGeometry(at,marks,12/scale):{target:false};
-    snapIndicator=result.target?result.point:null;
+    const at=point(event);if(!at)return;const previous=snapIndicator;snapPoint(at);
     if(previous?.x!==snapIndicator?.x||previous?.y!==snapIndicator?.y)redraw();
   }
   inkCanvas.addEventListener("pointermove",event=>{if(event.pointerType!=="touch")previewSnap(event);});

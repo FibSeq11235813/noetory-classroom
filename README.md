@@ -1,4 +1,6 @@
-# Paperdesk Classroom 0.8.5
+# Paperdesk Classroom 0.8.6
+
+See [RELEASE-0.8.6.md](RELEASE-0.8.6.md) for coordinate-plane snapping.
 
 See [RELEASE-0.8.5.md](RELEASE-0.8.5.md) for the coordinate plane and toolbar updates.
 

@@ -1,11 +1,24 @@
-export const planeDefaults = Object.freeze({xSpacing:24,ySpacing:24,xStep:1,yStep:1,grid:true,labels:true});
+export const planeDefaults = Object.freeze({xSpacing:24,ySpacing:24,xStep:1,yStep:1,grid:true,labels:true,snapDivisions:1});
 
 export function validCoordinatePlane(mark){
   const [origin,min,max]=mark.points;
   return mark.points.length===3&&min.x<origin.x&&min.y<origin.y&&max.x>origin.x&&max.y>origin.y&&
     mark.plane&&['xSpacing','ySpacing','xStep','yStep'].every(key=>Number.isFinite(mark.plane[key])&&mark.plane[key]>0&&mark.plane[key]<=10000)&&
     (mark.plane.labelScale===undefined||Number.isFinite(mark.plane.labelScale)&&mark.plane.labelScale>=.1&&mark.plane.labelScale<=10)&&
+    (mark.plane.snapDivisions===undefined||[1,2,4].includes(mark.plane.snapDivisions))&&
     typeof mark.plane.grid==='boolean'&&typeof mark.plane.labels==='boolean'&&/^#[0-9a-f]{6}$/i.test(mark.color);
+}
+
+export function nearestPlaneLattice(at,{points:[origin,min,max],plane}){
+  if(at.x<min.x||at.x>max.x||at.y<min.y||at.y>max.y)return null;
+  const divisions=plane.snapDivisions??planeDefaults.snapDivisions;
+  const nearest=(axis,spacing)=>{
+    const step=spacing/divisions,offset=origin[axis];
+    const first=Math.ceil((min[axis]-offset)/step),last=Math.floor((max[axis]-offset)/step);
+    const index=Math.max(first,Math.min(last,Math.round((at[axis]-offset)/step)));
+    return offset+index*step;
+  };
+  return {x:nearest('x',plane.xSpacing),y:nearest('y',plane.ySpacing)};
 }
 
 export function planeHandles({points:[origin,min,max]}){
