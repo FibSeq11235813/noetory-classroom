@@ -1,4 +1,6 @@
-# Paperdesk Classroom 0.8.8
+# Paperdesk Classroom 0.8.9
+
+See [RELEASE-0.8.9.md](RELEASE-0.8.9.md) for graph intersections, vertical lines, and workspace snips.
 
 See [RELEASE-0.8.8.md](RELEASE-0.8.8.md) for the smaller default coordinate plane.
 

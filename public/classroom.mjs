@@ -8,7 +8,7 @@ import {createClassTimer} from "./class-timer.mjs";
 import {icon,iconButton} from "./ui-icons.mjs";
 import {frameForPage,preferredSlideFrame,standardSlideFrame} from "./presentation-frame.mjs?sync=84";
 import {createGraph} from "./graph.mjs";
-import {createWhiteboard,loadPDF,bytesToBase64} from "./whiteboard.mjs?sync=83";
+import {createWhiteboard,loadPDF,bytesToBase64} from "./whiteboard.mjs?sync=89";
 import {paintMark,loadMarkImages} from "./marks.mjs";
 let sessionTools=defaultStudentToolPolicy();
 const $=id=>document.getElementById(id);
@@ -556,6 +556,26 @@ if(queryCode){
   const previous=store.get("paperdesk.classroom.joined."+queryCode);
   if(previous) void join(queryCode,previous).catch(error=>{if(error.status===410){store.remove("paperdesk.classroom.joined."+queryCode);store.remove(participantKey(queryCode));}notice(error.message);});
 }
+function mountGraphImport(role,graph,board){
+  const navigation=$(role+"Graph").querySelector(".graph-navigation");
+  const copy=button("Copy graph to workspace",async()=>{
+    if(!board.getSource()){
+      (role==="teacher"?notice:workStatus)(role==="teacher"?"Open a PDF before copying a graph.":"Open a slide before copying a graph.");
+      return;
+    }
+    try{
+      const image=graph.snapshot();
+      await board.placeSnippet(image.toDataURL("image/png"),image.width/image.height);
+      setView(role,"Slide");
+      if(role==="teacher")$("connection").textContent="Click or drag on the teacher page to place the graph.";
+      else workStatus("Click or drag on your page to place the graph.");
+    }catch(error){(role==="teacher"?notice:workStatus)(error.message);}
+  });
+  navigation.insertBefore(copy,navigation.querySelector(".focus-exit"));
+}
+mountGraphImport("teacher",teacherGraph,teacherBoard);
+mountGraphImport("student",studentGraph,studentBoard);
+
 const liveWorkCache=new Map(),liveSlideCache=new Map(),liveGraphCache=new Map();
 const liveViewport=createLiveViewport({viewport:$("liveViewport"),canvas:$("liveStudentCanvas"),zoomIn:$("liveIn"),zoomOut:$("liveOut"),fitPage:$("liveFit"),fitWidth:$("liveWidth"),output:$("liveZoom"),render:renderLiveBoard});
 let lastTeacherStudents=[];
@@ -619,7 +639,40 @@ async function refreshStudentMonitor(slides){
     const badge=document.createElement("span");badge.className="student-status "+status.key;badge.textContent=status.label;head.append(left,badge);const canvas=document.createElement("canvas");void renderLiveBoard(canvas,liveWorkCache.get(student.id)?.board,300);card.append(head,canvas);card.onclick=()=>openLiveStudent(student,slides);return card;});
   $("studentMonitor").replaceChildren(...cards);updateLiveViewer(slides);
 }
-$("liveViewer").onclose=()=>{liveViewport.close();$("liveViewer").removeAttribute("data-student-id");};
+const liveNavigationHint=$("liveSnipHint").textContent;
+function resetLiveSnip(){
+  $("liveSnip").setAttribute("aria-pressed","false");
+  $("liveSnipHint").textContent=liveNavigationHint;
+}
+$("liveSnip").onclick=()=>{
+  if($("liveSnip").getAttribute("aria-pressed")==="true"){
+    liveViewport.cancelSnip();resetLiveSnip();return;
+  }
+  if(!teacherBoard.getSource()){
+    $("liveSnipHint").textContent="Open a teacher PDF before copying a section.";return;
+  }
+  const dialog=$("liveViewer"),studentId=dialog.dataset.studentId;
+  if(!liveViewport.selectRegion(async(image,ratio)=>{
+    resetLiveSnip();
+    if(!image)return;
+    try{
+      await teacherBoard.placeSnippet(image,ratio);
+      if(!dialog.open||dialog.dataset.studentId!==studentId)return;
+      setView("teacher","Slide");dialog.close();
+      $("connection").textContent="Click or drag on the teacher page to place the snippet.";
+    }catch(error){$("liveSnipHint").textContent=error.message;}
+  })){
+    $("liveSnipHint").textContent="Wait for student work to appear before copying.";return;
+  }
+  $("liveSnip").setAttribute("aria-pressed","true");
+  $("liveSnipHint").textContent="Drag a rectangle over the work. Escape cancels.";
+};
+$("liveViewer").addEventListener("cancel",event=>{
+  if($("liveSnip").getAttribute("aria-pressed")==="true"){
+    event.preventDefault();liveViewport.cancelSnip();resetLiveSnip();
+  }
+});
+$("liveViewer").onclose=()=>{liveViewport.close();resetLiveSnip();$("liveViewer").removeAttribute("data-student-id");};
 
 let refreshing=false;
 async function refresh(){

@@ -1,4 +1,4 @@
-import {compileExpression} from "./expressions.mjs";
+import {compileGraphEquation,nearestGraphIntersection,paintIntersection} from "./graph-intersections.mjs";
 const colors=["#205db2","#c43459","#13816b","#9851b3","#d87818","#243b53"];
 const defaultState=()=>({rows:[{expression:"y=x^2",color:colors[0],visible:true},
   {expression:"y=2x+1",color:colors[1],visible:true}],parameters:{},center:[0,0],units:40});
@@ -6,29 +6,29 @@ const clone=value=>JSON.parse(JSON.stringify(value));
 export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
   root.innerHTML=`
     <div class="graph-layout"><div class="graph-controls">
-      <h3>Functions</h3><p class="graph-help">Enter y=f(x). Use ^ for powers, pi, sqrt(x), sin(x), or parameters like a*x^2+b. Trig uses radians.</p>
+      <h3>Functions</h3><p class="graph-help">Enter y=f(x) or a vertical line like x=4. Use ^ for powers, pi, sqrt(x), sin(x), or parameters like a*x^2+b. Trig uses radians.</p>
       <div class="equations"></div><button class="add-function">+ Add function</button>
       <div class="parameters"></div><p class="graph-help">Drag to pan. Scroll or pinch to zoom.</p>
     </div><div><div class="actions graph-navigation"><button class="graph-out" aria-label="Zoom graph out">−</button><button class="graph-in" aria-label="Zoom graph in">+</button><button class="graph-reset">Reset axes</button><output class="graph-readout" aria-live="off"></output></div>
     <canvas class="graph-canvas" width="1000" height="700" aria-label="Cartesian plane"></canvas></div></div>`;
   const find=selector=>root.querySelector(selector);
   const canvas=find("canvas"),ctx=canvas.getContext("2d");
-  let data=defaultState(), compiled=[],drag=null,frame;
+  let data=defaultState(), compiled=[],drag=null,hover=null,frame;
   const pointers=new Map();
   const emit=()=>onChange(clone(data));
   function prepare(){
     const variables=new Set();
     compiled=data.rows.map(row=>{
       try{
-        const fn=compileExpression(row.expression);
+        const {fn,vertical}=compileGraphEquation(row.expression);
         for(const name of fn.variables)variables.add(name);
-        return {fn};
+        return {fn,vertical};
       }catch(error){return {error:error.message};}
     });
     for(const name of variables)if(!Number.isFinite(data.parameters[name]))data.parameters[name]=name==="a"?1:0;
     return [...variables].sort().slice(0,12);
   }
-  function schedule(){cancelAnimationFrame(frame);frame=requestAnimationFrame(draw);}
+  function schedule(){cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>draw());}
   function fields(){
     const vars=prepare();
     find(".equations").replaceChildren(...data.rows.map((row,index)=>{
@@ -84,7 +84,19 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
     data.center[0]+=before[0]-after[0];data.center[1]+=before[1]-after[1];
     draw();
   }
-  function draw(){
+  function equations(){
+    return compiled.flatMap(({fn,vertical},index)=>{
+      if(!fn||!data.rows[index].visible)return [];
+      const evaluate=x=>fn.evaluate(x,data.parameters);
+      return vertical?[{x:evaluate(0)}]:[{evaluate}];
+    });
+  }
+  function setHover(next){
+    if(hover?.x===next?.x&&hover?.y===next?.y)return;
+    hover=next;draw(true);
+  }
+  function draw(showHover=false){
+    if(!showHover)hover=null;
     ctx.clearRect(0,0,1000,700);ctx.fillStyle="#fff";ctx.fillRect(0,0,1000,700);
     const left=toWorld(0,0)[0],right=toWorld(1000,0)[0];
     const bottom=toWorld(0,700)[1],top=toWorld(0,0)[1];
@@ -106,9 +118,14 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
     ctx.fillStyle="#263d58";ctx.fillText("x",981,Math.min(680,Math.max(18,sy(0)-8)));
     ctx.fillText("y",Math.min(977,Math.max(8,sx(0)+9)),17);
     for(const [index,row] of data.rows.entries()){
-      const fn=compiled[index]?.fn;
+      const {fn,vertical}=compiled[index];
       if(!row.visible || !fn)continue;
       ctx.strokeStyle=row.color;ctx.lineWidth=2.6;ctx.beginPath();
+      if(vertical){
+        const x=sx(fn.evaluate(0,data.parameters));
+        if(Number.isFinite(x)&&x>=0&&x<=1000){ctx.moveTo(x,0);ctx.lineTo(x,700);ctx.stroke();}
+        continue;
+      }
       const sample=px=>{
         const y=fn.evaluate(toWorld(px,0)[0],data.parameters);
         return Number.isFinite(y)?sy(y):NaN;
@@ -130,6 +147,7 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
       for(let px=2;px<=1000;px+=2){const next=sample(px);segment(px-2,y,px,next);y=next;}
       ctx.stroke();
     }
+    if(showHover&&hover)paintIntersection(ctx,{x:sx(hover.x),y:sy(hover.y)},hover,canvas.clientWidth/1000||1,1000);
   }
   find(".add-function").onclick=()=>{
     if(data.rows.length>=12)return;
@@ -145,13 +163,19 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
   canvas.onwheel=event=>{event.preventDefault();zoom(Math.exp(-event.deltaY*0.0015),...at(event));emit();};
   canvas.onpointerdown=event=>{
     if(event.button!==0)return;
-    event.preventDefault();pointers.set(event.pointerId,at(event));canvas.setPointerCapture(event.pointerId);drag=null;
+    setHover(null);event.preventDefault();pointers.set(event.pointerId,at(event));canvas.setPointerCapture(event.pointerId);drag=null;
     if(pointers.size===1)drag={point:at(event),center:[...data.center]};
   };
   canvas.onpointermove=event=>{
     const next=at(event);
     const world=toWorld(...next);find(".graph-readout").textContent=`(${world[0].toFixed(2)}, ${world[1].toFixed(2)})`;
-    if(!pointers.has(event.pointerId))return;
+    if(!pointers.has(event.pointerId)){
+      if(event.pointerType!=="touch"&&!event.buttons){
+        const radius=14*1000/(canvas.clientWidth||1000);
+        setHover(nearestGraphIntersection(equations(),{x:world[0],y:world[1]},data.units,radius));
+      }
+      return;
+    }
     if(pointers.size===2){
       const prior=[...pointers.values()],oldLength=Math.hypot(prior[0][0]-prior[1][0],prior[0][1]-prior[1][1]);
       pointers.set(event.pointerId,next);
@@ -168,6 +192,7 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
     drag=null;if(pointers.size===1)drag={point:[...pointers.values()][0],center:[...data.center]};
     emit();
   };
+  canvas.onpointerleave=()=>setHover(null);
   canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=finish;
   function restore(value){
     data=defaultState();
@@ -188,6 +213,8 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
   restore();
   return {getState:()=>clone(data),restore,
     snapshot:(camera=null)=>{
+      const previousHover=hover;
+      if(hover)draw();
       const previous=camera?{center:data.center,units:data.units}:null;
       if(camera){data.center=[...camera.center];data.units=camera.units;draw();}
       const output=document.createElement("canvas");output.width=1000;output.height=830;
@@ -197,6 +224,7 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
         paint.fillStyle=row.color;paint.fillText(row.expression,16+(index%3)*330,727+Math.floor(index/3)*23,315);
       });
       if(previous){data.center=previous.center;data.units=previous.units;draw();}
+      if(previousHover)setHover(previousHover);
       return output;
     }};
 }

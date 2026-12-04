@@ -17,3 +17,27 @@ test("invalid and executable expressions are rejected",()=>{
     assert.throws(()=>compileExpression(source),undefined,source);
   }
 });
+
+test('vertical graph equations accept constants and parameters and reject x on the right',async()=>{
+  const {compileGraphEquation}=await import('../public/graph-intersections.mjs');
+  assert.equal(compileGraphEquation('x = 4').vertical,true);
+  assert.equal(compileGraphEquation('x=a+2').fn.evaluate(0,{a:3}),5);
+  assert.throws(()=>compileGraphEquation('x=2x'),/constant or parameter/);
+  assert.throws(()=>compileGraphEquation('x=y=2'),/single equation/);
+  assert.equal(compileGraphEquation('y=2x').vertical,false);
+});
+
+test('hover finds crossings, tangencies and vertical intersections without marking poles or coincident curves',async()=>{
+  const {nearestGraphIntersection:near}=await import('../public/graph-intersections.mjs');
+  const curve=evaluate=>({evaluate});
+  const check=(rows,at,expected)=>{
+    const result=near(rows,at,40,14);
+    assert.ok(result&&Math.hypot(result.x-expected.x,result.y-expected.y)<.0001);
+  };
+  check([curve(x=>x),curve(x=>2-x)],{x:1.04,y:1.05},{x:1,y:1});
+  check([curve(x=>(x-.123)**2),curve(()=>0)],{x:.15,y:.1},{x:.123,y:0});
+  check([{x:4},curve(x=>2*x)],{x:4.1,y:8.1},{x:4,y:8});
+  assert.equal(near([curve(x=>1/(x-.03)),curve(()=>0)],{x:0,y:0},40,14),null);
+  assert.equal(near([curve(x=>x),curve(x=>x)],{x:0,y:0},40,14),null);
+  assert.equal(near([{x:4},{x:4}],{x:4,y:0},40,14),null);
+});

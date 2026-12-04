@@ -24,7 +24,7 @@ export function compileExpression(source) {
   if(tokens.length>200)throw new Error("That expression is too long.");
   tokens.push({type:"end"});
   const variables=new Set();
-  let cursor=0;
+  let cursor=0,usesX=false;
   const peek=()=>tokens[cursor].type;
   function atom(){
     const token=tokens[cursor++];
@@ -46,7 +46,8 @@ export function compileExpression(source) {
       if(!/^[a-df-hj-z]x?$/.test(token.value))throw new Error("Unknown name. Try sin(x), sqrt(x), or a single-letter parameter.");
       const letters=[...token.value];
       const nodes=letters.map(name=>{
-        if(name!=="x")variables.add(name);
+        if(name==="x")usesX=true;
+        else variables.add(name);
         return {kind:"variable",name};
       });
       return nodes.reduce((left,right)=>({kind:"binary",operator:"*",left,right}));
@@ -102,5 +103,5 @@ export function compileExpression(source) {
       case "^":return Math.pow(a,b);
     }
   }
-  return {variables:[...variables].sort(),evaluate:(x,parameters={})=>evaluate(tree,x,parameters)};
+  return {usesX,variables:[...variables].sort(),evaluate:(x,parameters={})=>evaluate(tree,x,parameters)};
 }

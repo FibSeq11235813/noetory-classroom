@@ -1,3 +1,4 @@
+import {paintIntersection} from "./graph-intersections.mjs";
 import {planeDefaults,planeHandles,resizePlane,planeContains,planeLineEnds,refreshPlaneLines} from "./coordinate-plane.mjs";
 import {textImage,textLayout,resizeTextBox} from "./text-object.mjs";
 import {createFloatingTools} from "./floating-tools.mjs?sync=81";
@@ -141,7 +142,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     if(selection?.rangeCount&&root.contains(selection.anchorNode))selection.removeAllRanges();
   },true);
   let page=null,source=null,logicalHeight=700,originalHeight=700,marks=[],undo=[],redo=[],draft=null,gesture=null,guide=null;
-  let compassAngle=0,compassLocked=false,snapIndicator=null,mirroredGuide=null;
+  let compassAngle=0,compassLocked=false,snapIndicator=null,intersectionHover=null,mirroredGuide=null;
   let selectedObjects=new Set();
   const planeFields=[...root.querySelectorAll("[data-plane]")];
   let nextPlane={...planeDefaults},shownPlane;
@@ -516,7 +517,8 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
       }
       if(!readOnly)guidePaint(ink);else if(mirroredGuide)guidePaint(ink,mirroredGuide);
       if(draft)paintMark(ink,draft);
-      if(snapIndicator){ink.save();ink.strokeStyle="#e7469a";ink.lineWidth=2/scale;ink.setLineDash([]);ink.beginPath();ink.arc(snapIndicator.x,snapIndicator.y,8/scale,0,Math.PI*2);ink.stroke();ink.restore();}
+      if(intersectionHover)paintIntersection(ink,intersectionHover.at,intersectionHover.value,scale,1000);
+      else if(snapIndicator){ink.save();ink.strokeStyle="#e7469a";ink.lineWidth=2/scale;ink.setLineDash([]);ink.beginPath();ink.arc(snapIndicator.x,snapIndicator.y,8/scale,0,Math.PI*2);ink.stroke();ink.restore();}
     });
   }
   function point(event){
@@ -527,7 +529,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     const hadDraft=!!draft;
     if(gesture?.objectOriginal){marks=gesture.objectOriginal;selectedObjects=gesture.objectSelected;}
     if(gesture?.eraseOriginal&&gesture.eraseOriginal!==marks){undo.push(gesture.eraseOriginal);if(undo.length>80)undo.shift();redo=[];changed();}
-    snapIndicator=null;find(".zoom-selection").hidden=true;gesture=null;draft=null;pointerInput?.reset();
+    intersectionHover=null;snapIndicator=null;find(".zoom-selection").hidden=true;gesture=null;draft=null;pointerInput?.reset();
     redraw();if(hadDraft)onPreview();
   }
   function positionEraser(){
@@ -568,17 +570,35 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     box.style.width=Math.abs(b.x-a.x)*scale+"px";box.style.height=Math.abs(b.y-a.y)*scale+"px";
   }
   function previewSnap(event){
-    if(readOnly||!source||gesture||pendingSnippet||!allowedTools[tool]||!["line","point","compass"].includes(tool)||event.buttons)return;
-    const at=point(event);if(!at)return;const previous=snapIndicator;snapPoint(at);
-    if(previous?.x!==snapIndicator?.x||previous?.y!==snapIndicator?.y)redraw();
+    if(readOnly||!source||gesture||pendingSnippet||event.buttons)return;
+    const at=point(event);if(!at)return;
+    const previous=intersectionHover?.at,previousSnap=snapIndicator;
+    const plane=marks.findLast(mark=>mark.kind==="coordinatePlane"&&planeContains(mark,at));
+    intersectionHover=null;
+    if(plane){
+      const hit=snapGeometry(at,marks.filter(mark=>mark.kind==="line"),14/scale,{lines:false});
+      if(hit.kind==="intersection"&&planeContains(plane,hit.point)){
+        const [origin]=plane.points,{xSpacing,ySpacing,xStep,yStep}=plane.plane;
+        intersectionHover={at:hit.point,value:{
+          x:(hit.point.x-origin.x)*xStep/xSpacing,
+          y:(origin.y-hit.point.y)*yStep/ySpacing
+        }};
+      }
+    }
+    if(allowedTools[tool]&&["line","point","compass"].includes(tool))snapPoint(at);
+    if(previous?.x!==intersectionHover?.at.x||previous?.y!==intersectionHover?.at.y||
+      previousSnap?.x!==snapIndicator?.x||previousSnap?.y!==snapIndicator?.y)redraw();
   }
   inkCanvas.addEventListener("pointermove",event=>{if(event.pointerType!=="touch")previewSnap(event);});
   inkCanvas.addEventListener("mousemove",event=>{if(inputMode==="mouse")previewSnap(event);});
-  inkCanvas.addEventListener("pointerleave",()=>{if(!gesture&&snapIndicator){snapIndicator=null;redraw();}});
+  inkCanvas.addEventListener("pointerleave",()=>{
+    if(!gesture&&(snapIndicator||intersectionHover)){snapIndicator=null;intersectionHover=null;redraw();}
+  });
   function startPointer(event){
     if((readOnly&&!selectionCallback)||!source||!readOnly&&!allowedTools[tool])return false;
     event.preventDefault();
     let at=point(event);if(!at)return false;
+    intersectionHover=null;
     const startPoint=tool==="line"&&find(".line-arrows").value==="both"&&find(".object-snap").checked?nearbyPlanePoint(at):null;
     snapIndicator=null;if(["line","point"].includes(tool))at=snapPoint(at);
     // preventDefault keeps tablet input stable, but also suppresses native focus.
