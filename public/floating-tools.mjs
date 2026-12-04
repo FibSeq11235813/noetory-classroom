@@ -13,8 +13,6 @@ export function createFloatingTools(root,{onWidgetSelected=()=>{},onPlaceText=()
  function activateWidget(key){activeWidget=key;onWidgetSelected();for(const [id,bar] of bars)bar.hidden=id!==key;dice.hideControls();coins.hideControls();}
  const dice=createDiceWidget(root,layer,()=>activateWidget('dice'));
  const coins=createCoinWidget(root,layer,()=>activateWidget('coin'));
- const coinButton=document.createElement('button');coinButton.textContent='Coins';iconButton(coinButton,'coin','Coins');root.querySelector('.tool-rail').append(coinButton);coinButton.onclick=()=>open('coin');
- const diceButton=document.createElement('button');diceButton.textContent='Dice';iconButton(diceButton,'dice','Dice');root.querySelector('.tool-rail').append(diceButton);diceButton.onclick=()=>open('dice');
  function panel(key,title){
   const box=document.createElement('section');box.className='floating-tool';box.dataset.widget=key;box.style.left=(12+serial%4*22)+'px';box.style.top=(12+serial++%4*22)+'px';box.style.zIndex=String(10+serial);
   const header=document.createElement('div');header.className='floating-tool-handle';
@@ -91,6 +89,6 @@ export function createFloatingTools(root,{onWidgetSelected=()=>{},onPlaceText=()
   for(const child of [...body.children])if(child.matches('label,button,small,.widget-error'))bar.append(child);
  }
  return {activateDrawing:()=>{activeWidget=null;dice.hideControls();coins.hideControls();for(const bar of bars.values())bar.hidden=true;},
-  setPolicy:next=>{policy={...defaultToolPolicy(),...next};dice.setEnabled(policy.dice);diceButton.hidden=!policy.dice;coins.setEnabled(policy.coin);coinButton.hidden=!policy.coin;for(const key of WIDGET_TOOLS){menu.body.querySelector(`[data-tool="${key}"]`).hidden=!policy[key];if(!policy[key]&&windows.has(key))windows.get(key).box.hidden=true;if(!policy[key]&&bars.has(key))bars.get(key).hidden=true;}launch.hidden=WIDGET_TOOLS.every(key=>!policy[key]);},
+  setPolicy:next=>{policy={...defaultToolPolicy(),...next};dice.setEnabled(policy.dice);coins.setEnabled(policy.coin);for(const key of WIDGET_TOOLS){menu.body.querySelector(`[data-tool="${key}"]`).hidden=!policy[key];if(!policy[key]&&windows.has(key))windows.get(key).box.hidden=true;if(!policy[key]&&bars.has(key))bars.get(key).hidden=true;}launch.hidden=WIDGET_TOOLS.every(key=>!policy[key]);},
   hideInspector:()=>{dice.hideControls();coins.hideControls();for(const bar of bars.values())bar.hidden=true;},open};
 }

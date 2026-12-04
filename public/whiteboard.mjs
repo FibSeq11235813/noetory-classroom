@@ -54,9 +54,9 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
   root.innerHTML=`
     <div class="board-tools" ${readOnly?"hidden":""}>
       <div class="actions tool-rail" role="toolbar" aria-label="Drawing tools">
-        <button data-ink-tool="select">Select and move</button>${toolGroup("Drawing tools",drawingTools,"pen")}<button data-ink-tool="eraser">Eraser</button>
-        <button data-ink-tool="point">Point</button><button data-ink-tool="text">Text</button><button data-ink-tool="line">Line</button><button data-ink-tool="rect">Rectangle</button><button data-ink-tool="ellipse">Ellipse</button><button data-ink-tool="coordinatePlane">Coordinate plane</button>
-        ${toolGroup("Geometry instruments",instruments,"protractor")}<button data-ink-tool="pan">Pan</button>
+        <button data-ink-tool="pan">Pan</button><button data-ink-tool="select">Select and move</button>${toolGroup("Drawing tools",drawingTools,"pen")}<button data-ink-tool="eraser">Eraser</button>
+        <button data-ink-tool="text">Text</button>${toolGroup("Line and point tools",["line","point"],"line")}<button data-ink-tool="rect">Rectangle</button><button data-ink-tool="ellipse">Ellipse</button><button data-ink-tool="coordinatePlane">Coordinate plane</button>
+        ${toolGroup("Geometry instruments",instruments,"protractor")}
       </div>
       <div class="actions">
         <div class="ink-swatches"></div><label>Color <input class="ink-color" type="color" value="#174a87"></label>
