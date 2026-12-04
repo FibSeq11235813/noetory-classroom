@@ -5,6 +5,8 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {planeDefaults,planeHandles,resizePlane} from '../public/coordinate-plane.mjs';
+import {moveObject} from '../public/object-selection.mjs';
 
 test('Render API tracks activity and protects per-student submission feedback',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'paperdesk-release-'));
@@ -25,6 +27,8 @@ test('Render API tracks activity and protects per-student submission feedback',a
   const slide=await req(path+'/slides',{method:'POST',status:201,token:teacher,body:{label:'Page 1',image:jpeg}});
   const mark={kind:'line',points:[{x:1,y:2},{x:3,y:4}],width:1,opacity:1,color:'#174a87'};
   const board={version:1,view:'slide',slide:slide.id,sourceHeight:700,logicalHeight:1130,scratch:false,marks:[mark,{kind:"text",text:"hello wrapped world",fontSize:24,align:"left",color:"#174a87",points:[{x:10,y:20},{x:110,y:120}],width:1,opacity:1}]};
+  const plane={kind:'coordinatePlane',points:[{x:150,y:150},{x:30,y:30},{x:270,y:270}],width:1.4,opacity:1,color:'#174a87',plane:{...planeDefaults,yStep:5}};
+  board.marks.push(plane);
   await req(path+'/students/'+student.id+'/heartbeat',{method:'POST',token:student.token,body:{currentSlide:slide.id,activity:'writing',board}});
   await req(path+'/students',{token:student.token,status:403});
   const {students}=await req(path+'/students',{token:teacher});const first=students.find(s=>s.id===student.id);assert.equal(first.activity_kind,'writing');assert.equal(first.current_slide,slide.id);
@@ -37,6 +41,7 @@ test('Render API tracks activity and protects per-student submission feedback',a
   assert.equal((await req(path+'/students/'+student.id+'/feedback',{token:student.token})).feedback[0].comment,'Good reasoning');
   assert.equal((await req(path+'/students/'+other.id+'/feedback',{token:other.token})).feedback.length,0);
   await req(path+'/students/'+student.id+'/feedback',{token:other.token,status:403});
+  assert.deepEqual((await req(path+'/submissions/'+submission.id+'/work',{token:teacher})).work.marks,board.marks);
   const inbox=(await req(path+'/submissions',{token:teacher})).submissions;assert.equal(inbox[0].name,'Abbie');assert.equal(inbox[0].participant_id,student.id);
   await req(path,{method:'PATCH',token:student.token,status:403,body:{tools:{ruler:true}}});
   await req(path,{method:'PATCH',token:teacher,body:{tools:{pen:false,ruler:true,graph:true}}});
@@ -50,4 +55,15 @@ test('Render API tracks activity and protects per-student submission feedback',a
   await req(path,{method:'DELETE',token:other.token,status:403});
   await req(path,{method:'DELETE',token:teacher});await req(path,{status:410});await req(path+'/students',{status:410,token:teacher});await req('/api/rooms/0000',{status:404});
  }finally{server.kill();await new Promise(resolve=>{if(server.exitCode!==null||server.signalCode!==null)resolve();else server.once('exit',resolve);});await rm(dir,{recursive:true,force:true});}
+});
+
+test('moving a plane preserves its intervals and dragging one tip changes only that axis extent',()=>{
+ const plane={kind:'coordinatePlane',points:[{x:150,y:150},{x:30,y:30},{x:270,y:270}],plane:{...planeDefaults,yStep:5}};
+ const handles=planeHandles(plane);
+ const resized=resizePlane(plane,handles[1],60);
+ assert.deepEqual(planeHandles(resized).map(({x,y})=>[x,y]),[[30,150],[330,150],[150,30],[150,270]]);
+ assert.deepEqual(resizePlane(plane,handles[2],180).points[1],{x:30,y:138});
+ const moved=moveObject(resized,15,-20);
+ assert.deepEqual(moved.points,[{x:165,y:130},{x:45,y:10},{x:345,y:250}]);
+ assert.deepEqual(moved.plane,plane.plane);
 });

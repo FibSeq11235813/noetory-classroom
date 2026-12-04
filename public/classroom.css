@@ -369,3 +369,9 @@ button.tree-card-title{cursor:grab;touch-action:none}
 .ink-group-options button:is(:hover,:focus-visible){background:#405063}
 .ink-group-options button[aria-pressed=true]{background:#176858;border-color:#5cbb9f}
 .ink-group-options svg{flex:none;width:18px;height:18px}
+
+.plane-tools{font-size:12px}
+.board-tools .plane-tools input[type=number]{width:54px}
+
+.plane-tools{font-size:12px}
+.board-tools .plane-tools input[type=number]{width:60px;padding:3px 4px}

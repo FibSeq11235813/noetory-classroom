@@ -1,3 +1,4 @@
+import {validCoordinatePlane} from "./public/coordinate-plane.mjs";
 import {studentToolPolicy,normalizeToolPolicy} from "./public/tool-policy.mjs";
 import {defaultClassTimer,updateClassTimer} from "./public/class-timer-state.mjs";
 import {createServer} from "node:http";
@@ -113,7 +114,8 @@ function jpeg(value) {
     fail(400,"Invalid JPEG image.");
   return bytes;
 }
-function validateText(mark){
+function validateObject(mark){
+  if(mark.kind==="coordinatePlane"&&(!validCoordinatePlane(mark)||!Number.isFinite(mark.width)||mark.width<=0||mark.width>60||!Number.isFinite(mark.opacity)||mark.opacity<0||mark.opacity>1))fail(400,"Invalid coordinate plane.");
   if(mark.kind!=="text")return;
   if(mark.points.length!==2||typeof mark.text!=="string"||!mark.text.trim()||mark.text.length>3000||!Number.isFinite(mark.fontSize)||mark.fontSize<6||mark.fontSize>100||!['left','center','right'].includes(mark.align)||typeof mark.color!=="string"||!/^#[0-9a-f]{6}$/i.test(mark.color)||mark.points[1].x<=mark.points[0].x||mark.points[1].y<=mark.points[0].y)fail(400,"Invalid text box.");
 }
@@ -133,12 +135,12 @@ function studentBoardJson(value) {
        !Number.isFinite(value.logicalHeight)||value.logicalHeight<value.sourceHeight||value.logicalHeight>12000)fail(400,"Invalid whiteboard dimensions.");
     if(!Array.isArray(value.marks)||value.marks.length>3000)fail(400,"Invalid live annotations.");
     let totalPoints=0;
-    const kinds=new Set(["pen","highlighter","line","rect","ellipse","arc","path","image","point","text"]);
+    const kinds=new Set(["pen","highlighter","line","rect","ellipse","arc","path","image","point","text","coordinatePlane"]);
     for(const mark of value.marks){
       if(!mark||!kinds.has(mark.kind)||!Array.isArray(mark.points)||!mark.points.length)fail(400,"Invalid live annotation.");
       totalPoints+=mark.points.length;
       if(totalPoints>120000||mark.points.some(point=>!point||!Number.isFinite(point.x)||!Number.isFinite(point.y)||Math.abs(point.x)>100000||Math.abs(point.y)>100000))fail(400,"Invalid live annotation points.");
-      validateText(mark);
+      validateObject(mark);
       if(mark.kind==="image"&&(typeof mark.image!=="string"||!/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(mark.image)))fail(400,"Invalid live snippet image.");
     }
   }
@@ -302,12 +304,12 @@ async function api(req,res,path) {
         if(!Array.isArray(value.marks)||value.marks.length>3000)fail(400,"Invalid annotations.");
         let totalPoints=0;
         for(const mark of value.marks){
-          if(!mark||!["pen","highlighter","line","rect","ellipse","arc","path","image","point","text"].includes(mark.kind)||!Array.isArray(mark.points)||!mark.points.length)fail(400,"Invalid annotation.");
+          if(!mark||!["pen","highlighter","line","rect","ellipse","arc","path","image","point","text","coordinatePlane"].includes(mark.kind)||!Array.isArray(mark.points)||!mark.points.length)fail(400,"Invalid annotation.");
           if(["line","rect","ellipse","image"].includes(mark.kind)&&mark.points.length!==2)fail(400,"Invalid shape points.");
           totalPoints+=mark.points.length;
           if(totalPoints>100000||mark.points.some(p=>!p||!Number.isFinite(p.x)||!Number.isFinite(p.y)||Math.abs(p.x)>100000||Math.abs(p.y)>100000))fail(400,"Invalid annotation points.");
           if(!Number.isFinite(mark.width)||mark.width<=0||mark.width>60||!Number.isFinite(mark.opacity)||mark.opacity<0||mark.opacity>1)fail(400,"Invalid annotation style.");
-          validateText(mark);
+          validateObject(mark);
           if(mark.kind==="image"&&(typeof mark.image!=="string"||!/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(mark.image)))fail(400,"Invalid snippet image.");
           if(mark.kind==="arc"&&(!Number.isFinite(mark.radius)||mark.radius<0||mark.radius>10000||!Number.isFinite(mark.start)||!Number.isFinite(mark.sweep)||Math.abs(mark.sweep)>Math.PI*2+.01))fail(400,"Invalid arc.");
         }

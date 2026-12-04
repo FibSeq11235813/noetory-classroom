@@ -1,3 +1,4 @@
+import {planeDefaults,planeHandles,resizePlane} from "./coordinate-plane.mjs";
 import {textImage,textLayout,resizeTextBox} from "./text-object.mjs";
 import {createFloatingTools} from "./floating-tools.mjs?sync=81";
 import {TOOL_CATALOG,defaultToolPolicy} from "./tool-policy.mjs";
@@ -54,7 +55,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     <div class="board-tools" ${readOnly?"hidden":""}>
       <div class="actions tool-rail" role="toolbar" aria-label="Drawing tools">
         <button data-ink-tool="select">Select and move</button>${toolGroup("Drawing tools",drawingTools,"pen")}<button data-ink-tool="eraser">Eraser</button>
-        <button data-ink-tool="point">Point</button><button data-ink-tool="text">Text</button><button data-ink-tool="line">Line</button><button data-ink-tool="rect">Rectangle</button><button data-ink-tool="ellipse">Ellipse</button>
+        <button data-ink-tool="point">Point</button><button data-ink-tool="text">Text</button><button data-ink-tool="line">Line</button><button data-ink-tool="rect">Rectangle</button><button data-ink-tool="ellipse">Ellipse</button><button data-ink-tool="coordinatePlane">Coordinate plane</button>
         ${toolGroup("Geometry instruments",instruments,"protractor")}<button data-ink-tool="pan">Pan</button>
       </div>
       <div class="actions">
@@ -70,6 +71,14 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
         <label ${teacher?"hidden":""}><input class="board-scratch" type="checkbox">Extra scratch space</label>
         <button class="board-timer-toggle">Timer</button>
         <button class="frame-toggle" aria-pressed="false" ${teacher?"":"hidden"}>Adjust clean-screen frame</button><button class="frame-standard" ${teacher?"":"hidden"}>Default frame settings</button><button class="frame-reset" ${teacher?"":"hidden"}>Full page on clean screen</button>
+      </div>
+      <div class="plane-tools actions" hidden>
+        <label title="Distance between ticks on the horizontal axis">X spacing <input data-plane="xSpacing" type="number" min="4" max="10000"></label>
+        <label title="Distance between ticks on the vertical axis">Y spacing <input data-plane="ySpacing" type="number" min="4" max="10000"></label>
+        <label title="Value represented by each horizontal tick">X interval <input data-plane="xStep" type="number" min=".001" max="10000" step="any"></label>
+        <label title="Value represented by each vertical tick">Y interval <input data-plane="yStep" type="number" min=".001" max="10000" step="any"></label>
+        <label><input data-plane="grid" type="checkbox">Grid</label>
+        <label><input data-plane="labels" type="checkbox">Labels</label>
       </div>
       <div class="text-tools actions" hidden><label>Text <textarea class="text-value" rows="2" placeholder="Type text, then click on the page"></textarea></label><label>Size <input class="text-size" type="number" min="6" max="100" value="24"></label><label>Align <select class="text-align"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label><span>Click to place text. Select it and drag a corner sideways to wrap or widen the box.</span></div>
       <div class="geometry-tools actions" hidden><span class="geometry-help"></span><label>Radius <input class="guide-radius" type="number" min="10" max="1000" value="100"></label><label class="rotation-label">Rotation ° <input class="guide-rotation" type="number" value="0"></label><label class="ray-label"><input class="guide-ray" type="checkbox">Draw ray</label><span class="compass-controls actions"><button class="compass-lock" aria-pressed="false">Lock pin</button><button class="compass-place">Place pin</button><label>Tip <select class="compass-tip"><option value="pencil">Pencil</option><option value="marker">Marker</option><option value="highlighter">Highlighter</option></select></label></span><button class="guide-circle">Draw full circle</button><output class="guide-angle"></output></div>
@@ -115,8 +124,9 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
   settingsRow.append(advanced);
   const footer=find(".board-tools").children[1];footer.classList.add("board-footer");footer.hidden=readOnly;
   boardStage.after(footer);
+  let widgetSelected=false;
   const floating=readOnly?null:createFloatingTools(root,{onPlaceText:async(value,opts)=>{if(!source)throw new Error("Open a PDF or slide before placing text.");const obj=textImage(value,opts);await loadMarkImages([{kind:"image",image:obj.image}]);cancel();pendingSnippet={image:obj.image,ratio:obj.ratio,width:obj.width};status("Click the page to place the generated list, or drag to size it.");},onWidgetSelected:()=>{
-    settingsRow.hidden=true;find(".geometry-tools").hidden=true;find(".text-tools").hidden=true;
+    widgetSelected=true;settingsRow.hidden=true;find(".geometry-tools").hidden=true;find(".text-tools").hidden=true;find(".plane-tools").hidden=true;
   }});
   let allowedTools=defaultToolPolicy();
   const clipElement=find(".native-clip"),frameElement=find(".presentation-frame");
@@ -132,6 +142,37 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
   let page=null,source=null,logicalHeight=700,originalHeight=700,marks=[],undo=[],redo=[],draft=null,gesture=null,guide=null;
   let compassAngle=0,compassLocked=false,snapIndicator=null,mirroredGuide=null;
   let selectedObjects=new Set();
+  const planeFields=[...root.querySelectorAll("[data-plane]")];
+  let nextPlane={...planeDefaults},shownPlane;
+  function selectedPlane(){
+    if(!allowedTools.coordinatePlane||!["select","coordinatePlane"].includes(tool))return null;
+    const selection=liveSelection();
+    return selection.length===1&&selection[0].kind==="coordinatePlane"?selection[0]:null;
+  }
+  function syncPlaneControls(){
+    const plane=selectedPlane(),show=!readOnly&&!widgetSelected&&allowedTools.coordinatePlane&&(tool==="coordinatePlane"||!!plane);
+    find(".plane-tools").hidden=!show;
+    if(readOnly)return;
+    settingsRow.hidden=widgetSelected||show||!allowedTools[tool];
+    if(!show){shownPlane=undefined;return;}
+    const values=plane?.plane||nextPlane;
+    if(shownPlane===values)return;
+    shownPlane=values;
+    for(const field of planeFields){
+      if(field.type==="checkbox")field.checked=values[field.dataset.plane];
+      else field.value=Number(values[field.dataset.plane].toPrecision(8));
+    }
+  }
+  for(const field of planeFields)field.onchange=()=>{
+    const plane=selectedPlane(),key=field.dataset.plane;
+    const value=field.type==="checkbox"?field.checked:clamp(field.valueAsNumber||planeDefaults[key],Number(field.min),Number(field.max));
+    const settings={...(plane?.plane||nextPlane),[key]:value};
+    if(plane){
+      const updated={...plane,plane:settings};
+      selectedObjects=new Set([updated]);
+      edit(marks.map(mark=>mark===plane?updated:mark));
+    }else {nextPlane=settings;syncPlaneControls();}
+  };
   let zoom=1,scale=1,tool="pen",renderTask=null,generation=0,renderTimer,drawFrame,baseWidth=700,sceneVersion=0;
   let tile={x:0,y:0,width:1,height:1,dpr:1},renderedTile=null;
   let pointerInput,frameInput,inputCheck,crop=null,editingFrame=false,frameDrag=null,eraserAt=null,initialRegion=null,selectionCallback=null,pendingSnippet=null,widthAdjustment=null;
@@ -169,7 +210,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     find(".guide-circle").hidden=find(".compass-controls").hidden=tool!=="compass";
   }
   const presets={pen:{color:"#174a87",width:.5,opacity:100},pencil:{color:"#414b58",width:.3,opacity:80},highlighter:{color:"#ffdd3e",width:.5,opacity:32},shape:{color:"#174a87",width:.5,opacity:100},eraser:{color:"#174a87",width:25,opacity:100}};
-  for(const name of ["line","rect","ellipse","compass","protractor","ruler","pan","zoom","select","point","text"])presets[name]={...presets.shape};
+  for(const name of ["line","rect","ellipse","compass","protractor","ruler","pan","zoom","select","point","text","coordinatePlane"])presets[name]={...presets.shape};
   function updateToolButtons(){
     for(const button of toolButtons){
       button.hidden=!allowedTools[button.dataset.inkTool];
@@ -199,14 +240,15 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     presets[oldKey]={color:find(".ink-color").value,width:find(".ink-width").value,opacity:find(".ink-opacity").value};
     cancel();
     if(next!==tool&&instruments.includes(next))guide=null;
-    tool=next;if(tool!=="select")selectedObjects.clear();
+    tool=next;widgetSelected=false;if(!["select","coordinatePlane"].includes(tool))selectedObjects.clear();
     updateToolButtons();
     inkCanvas.style.cursor=tool==="pan"?"grab":tool==="select"?"default":"crosshair";
     if(oldKey!==nextKey){
       const preset=presets[nextKey];find(".ink-color").value=preset.color;find(".ink-width").value=preset.width;find(".ink-opacity").value=preset.opacity;
     }
     geometry();positionEraser();redraw();
-    settingsRow.hidden=false;floating?.activateDrawing();onPreview();
+    syncPlaneControls();floating?.activateDrawing();onPreview();
+    if(tool==="coordinatePlane")status("Click to place a coordinate plane. Drag it to move, or drag an axis tip to resize.");
 
   }
   for(const button of toolButtons)button.onclick=()=>{
@@ -401,7 +443,15 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
       ink.setTransform(scale*tile.dpr,0,0,scale*tile.dpr,-tile.x*tile.dpr,-tile.y*tile.dpr);
       for(const mark of marks)paintMark(ink,mark);
       find(".selection-delete").disabled=!liveSelection().length;
-      if(tool==="select"&&!readOnly){
+      syncPlaneControls();
+      const plane=selectedPlane();
+      if(plane&&!readOnly){
+        ink.save();ink.strokeStyle="#087fe8";ink.fillStyle="#fff";ink.lineWidth=1.5/scale;
+        for(const handle of planeHandles(plane)){
+          ink.beginPath();ink.arc(handle.x,handle.y,5/scale,0,2*Math.PI);ink.fill();ink.stroke();
+        }
+        ink.restore();
+      }else if(tool==="select"&&!readOnly){
         ink.save();ink.strokeStyle="#087fe8";ink.lineWidth=1.5/scale;ink.setLineDash([6/scale,4/scale]);
         for(const mark of selectedObjects)if(marks.includes(mark)){
           const b=objectBounds(mark),pad=5/scale;ink.strokeRect(b.x-pad,b.y-pad,b.width+pad*2,b.height+pad*2);
@@ -507,19 +557,32 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
       const box=textLayout(ink,value,{size:fontSize,boxWidth:Math.min(layout.width,natural.width)});
       const mark={kind:"text",text:value.slice(0,3000),fontSize,color,align,points:[at,{x:at.x+box.width,y:at.y+box.height}],width:1,opacity:1};
       edit([...marks,mark]);status("Text placed. Select it and drag a corner sideways to wrap the text.");return false;
-    }else if(tool==="select"){
+    }else if(tool==="select"||tool==="coordinatePlane"){
+      const plane=selectedPlane();
+      const axisHandle=plane&&planeHandles(plane).find(handle=>Math.hypot(at.x-handle.x,at.y-handle.y)<=12/scale);
+      if(axisHandle){
+        gesture.objectOriginal=marks;gesture.objectSelected=new Set([plane]);gesture.objectMove=true;
+        gesture.axisHandle=axisHandle;
+        return true;
+      }
       const selected=liveSelection(),bounds=selectionBounds(selected),corners=bounds?selectionCorners(bounds):[];
-      const handle=corners.findIndex(corner=>Math.hypot(corner.x-at.x,corner.y-at.y)<=14/scale);
-      const hit=[...marks].reverse().find(mark=>hitObject(mark,at,8/scale));
+      const handle=plane||tool==="coordinatePlane"?-1:corners.findIndex(corner=>Math.hypot(corner.x-at.x,corner.y-at.y)<=14/scale);
+      const hit=[...marks].reverse().find(mark=>(tool!=="coordinatePlane"||mark.kind==="coordinatePlane")&&hitObject(mark,at,8/scale));
       if(handle>=0){
         gesture.objectOriginal=marks;gesture.objectSelected=new Set(selected);gesture.objectMove=true;
         gesture.resizeAnchor=corners[(handle+2)%4];gesture.resizeCorner=corners[handle];
         if(selected.length===1&&selected[0].kind==="text")gesture.textResizeLeft=handle===0||handle===3;
       }else if(hit){
-        if(event.shiftKey){if(selectedObjects.has(hit))selectedObjects.delete(hit);else selectedObjects.add(hit);}
+        if(tool==="select"&&event.shiftKey){if(selectedObjects.has(hit))selectedObjects.delete(hit);else selectedObjects.add(hit);}
         else if(!selectedObjects.has(hit))selectedObjects=new Set([hit]);
         gesture.objectOriginal=marks;gesture.objectSelected=new Set([...selectedObjects].filter(mark=>marks.includes(mark)));
         gesture.objectMove=true;
+      }else if(tool==="coordinatePlane"){
+        const origin={x:clamp(at.x,12,988),y:clamp(at.y,12,visibleHeight()-12)};
+        const min={x:Math.max(0,origin.x-120),y:Math.max(0,origin.y-120)};
+        const max={x:Math.min(1000,origin.x+120),y:Math.min(visibleHeight(),origin.y+120)};
+        const plane={...baseMark("coordinatePlane",[origin,min,max]),width:1.4,plane:{...nextPlane}};
+        gesture=null;selectedObjects=new Set([plane]);edit([...marks,plane]);return false;
       }else{
         if(!event.shiftKey)selectedObjects.clear();
         gesture.objectBox=true;gesture.end=at;showZoomBox(at,at);
@@ -579,7 +642,9 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
       marks=active.objectOriginal.map(mark=>{
         if(!active.objectSelected.has(mark))return mark;
         let moved;
-        if(active.textResizeLeft!==undefined){
+        if(active.axisHandle){
+          moved=resizePlane(mark,active.axisHandle,active.axisHandle.axis==="x"?dx:dy);
+        }else if(active.textResizeLeft!==undefined){
           const [a,b]=mark.points,fromLeft=active.textResizeLeft;
           const width=Math.min(fromLeft?b.x:1000-a.x,Math.max(mark.fontSize+6,b.x-a.x+(fromLeft?-dx:dx)));
           moved=resizeTextBox(ink,mark,width,{fromLeft});

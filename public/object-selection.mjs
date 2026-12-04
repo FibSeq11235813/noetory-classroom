@@ -1,11 +1,17 @@
+import {planeBounds} from "./coordinate-plane.mjs";
 import {pathPoints,arrowPaths} from './marks.mjs';
 export function objectBounds(mark){
+  if(mark.kind==="coordinatePlane")return planeBounds(mark);
   const points=[...pathPoints(mark),...arrowPaths(mark).flat()],padding=(mark.width||0)/2;
   let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
   for(const p of points){left=Math.min(left,p.x);top=Math.min(top,p.y);right=Math.max(right,p.x);bottom=Math.max(bottom,p.y);}
   return {x:left-padding,y:top-padding,width:right-left+padding*2,height:bottom-top+padding*2};
 }
 export function hitObject(mark,at,tolerance){
+  if(mark.kind==='coordinatePlane'){
+    const [,min,max]=mark.points;
+    return at.x>=min.x-tolerance&&at.x<=max.x+tolerance&&at.y>=min.y-tolerance&&at.y<=max.y+tolerance;
+  }
   if(mark.kind==='image'||mark.kind==='text'){
     const b=objectBounds(mark);return at.x>=b.x&&at.x<=b.x+b.width&&at.y>=b.y&&at.y<=b.y+b.height;
   }
@@ -37,6 +43,8 @@ export function resizeFactor(anchor,corner,dx,dy){
 }
 export function scaleObject(mark,anchor,factor){
   const result={...mark,points:mark.points.map(p=>({...p,x:anchor.x+(p.x-anchor.x)*factor,y:anchor.y+(p.y-anchor.y)*factor}))};
+  if(mark.kind==='coordinatePlane')result.plane={...mark.plane,
+    xSpacing:Math.min(10000,mark.plane.xSpacing*factor),ySpacing:Math.min(10000,mark.plane.ySpacing*factor)};
   if(mark.kind==='arc')result.radius=mark.radius*factor;
   if(mark.kind==='text')result.fontSize=Math.max(6,Math.min(100,mark.fontSize*factor));
   // Keep the chosen pen width while resizing geometry, including freehand ink.

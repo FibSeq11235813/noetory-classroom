@@ -1,3 +1,4 @@
+import {paintCoordinatePlane,rasterCoordinatePlane} from "./coordinate-plane.mjs";
 import {paintText,textImage} from "./text-object.mjs";
 import {curveCommands,flattenCurves,isFreehand} from "./stroke-curves.mjs";
 const markImages=new Map();
@@ -76,6 +77,7 @@ function eachStroke(mark, draw) {
 }
 
 function paintMark(ctx, mark) {
+  if(mark.kind==="coordinatePlane"){paintCoordinatePlane(ctx,mark);return;}
   if(mark.kind==="text"){
     const [a,b]=mark.points;ctx.save();ctx.globalAlpha=mark.opacity;
     paintText(ctx,mark.text,{size:mark.fontSize,color:mark.color,align:mark.align,boxWidth:Math.abs(b.x-a.x),x:Math.min(a.x,b.x),y:Math.min(a.y,b.y)});ctx.restore();return;
@@ -120,6 +122,10 @@ function touches(mark, point) {
 }
 
 async function saveAnnotation(doc, page, mark, toPdf) {
+  if(mark.kind==="coordinatePlane"){
+    const raster=rasterCoordinatePlane(mark);
+    return saveAnnotation(doc,page,{...raster,kind:"image",opacity:1},toPdf);
+  }
   if(mark.kind==="text"){
     const [a,b]=mark.points;const raster=textImage(mark.text,{size:mark.fontSize,color:mark.color,align:mark.align,boxWidth:Math.abs(b.x-a.x)});
     return saveAnnotation(doc,page,{...mark,kind:"image",image:raster.image},toPdf);
