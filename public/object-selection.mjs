@@ -44,7 +44,8 @@ export function resizeFactor(anchor,corner,dx,dy){
 export function scaleObject(mark,anchor,factor){
   const result={...mark,points:mark.points.map(p=>({...p,x:anchor.x+(p.x-anchor.x)*factor,y:anchor.y+(p.y-anchor.y)*factor}))};
   if(mark.kind==='coordinatePlane')result.plane={...mark.plane,
-    xSpacing:Math.min(10000,mark.plane.xSpacing*factor),ySpacing:Math.min(10000,mark.plane.ySpacing*factor)};
+    xSpacing:Math.min(10000,mark.plane.xSpacing*factor),ySpacing:Math.min(10000,mark.plane.ySpacing*factor),
+    labelScale:Math.min(10,Math.max(.1,(mark.plane.labelScale??1)*factor))};
   if(mark.kind==='arc')result.radius=mark.radius*factor;
   if(mark.kind==='text')result.fontSize=Math.max(6,Math.min(100,mark.fontSize*factor));
   // Keep the chosen pen width while resizing geometry, including freehand ink.

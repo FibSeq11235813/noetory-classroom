@@ -73,8 +73,8 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
         <button class="frame-toggle" aria-pressed="false" ${teacher?"":"hidden"}>Adjust clean-screen frame</button><button class="frame-standard" ${teacher?"":"hidden"}>Default frame settings</button><button class="frame-reset" ${teacher?"":"hidden"}>Full page on clean screen</button>
       </div>
       <div class="plane-tools actions" hidden>
-        <label title="Distance between ticks on the horizontal axis">X spacing <input data-plane="xSpacing" type="number" min="4" max="10000"></label>
-        <label title="Distance between ticks on the vertical axis">Y spacing <input data-plane="ySpacing" type="number" min="4" max="10000"></label>
+        <label title="Distance between ticks on the horizontal axis">X spacing <input data-plane="xSpacing" type="number" min=".001" step="any" max="10000"></label>
+        <label title="Distance between ticks on the vertical axis">Y spacing <input data-plane="ySpacing" type="number" min=".001" step="any" max="10000"></label>
         <label title="Value represented by each horizontal tick">X interval <input data-plane="xStep" type="number" min=".001" max="10000" step="any"></label>
         <label title="Value represented by each vertical tick">Y interval <input data-plane="yStep" type="number" min=".001" max="10000" step="any"></label>
         <label><input data-plane="grid" type="checkbox">Grid</label>
@@ -450,6 +450,13 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
         for(const handle of planeHandles(plane)){
           ink.beginPath();ink.arc(handle.x,handle.y,5/scale,0,2*Math.PI);ink.fill();ink.stroke();
         }
+        const [, , corner]=plane.points;
+        const size=14/scale;
+        ink.fillRect(corner.x-size/2,corner.y-size/2,size,size);
+        ink.strokeRect(corner.x-size/2,corner.y-size/2,size,size);
+        ink.beginPath();
+        ink.moveTo(corner.x-2/scale,corner.y+3/scale);ink.lineTo(corner.x+3/scale,corner.y-2/scale);
+        ink.stroke();
         ink.restore();
       }else if(tool==="select"&&!readOnly){
         ink.save();ink.strokeStyle="#087fe8";ink.lineWidth=1.5/scale;ink.setLineDash([6/scale,4/scale]);
@@ -559,11 +566,17 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
       edit([...marks,mark]);status("Text placed. Select it and drag a corner sideways to wrap the text.");return false;
     }else if(tool==="select"||tool==="coordinatePlane"){
       const plane=selectedPlane();
-      const axisHandle=plane&&planeHandles(plane).find(handle=>Math.hypot(at.x-handle.x,at.y-handle.y)<=12/scale);
-      if(axisHandle){
-        gesture.objectOriginal=marks;gesture.objectSelected=new Set([plane]);gesture.objectMove=true;
-        gesture.axisHandle=axisHandle;
-        return true;
+      if(plane){
+        const [,anchor,corner]=plane.points;
+        const cornerDistance=Math.hypot(at.x-corner.x,at.y-corner.y);
+        const axisHandle=planeHandles(plane).find(handle=>
+          Math.hypot(at.x-handle.x,at.y-handle.y)<Math.min(12/scale,cornerDistance));
+        if(axisHandle||cornerDistance<=12/scale){
+          gesture.objectOriginal=marks;gesture.objectSelected=new Set([plane]);gesture.objectMove=true;
+          if(axisHandle)gesture.axisHandle=axisHandle;
+          else {gesture.resizeAnchor=anchor;gesture.resizeCorner=corner;}
+          return true;
+        }
       }
       const selected=liveSelection(),bounds=selectionBounds(selected),corners=bounds?selectionCorners(bounds):[];
       const handle=plane||tool==="coordinatePlane"?-1:corners.findIndex(corner=>Math.hypot(corner.x-at.x,corner.y-at.y)<=14/scale);

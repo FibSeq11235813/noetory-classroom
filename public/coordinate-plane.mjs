@@ -4,6 +4,7 @@ export function validCoordinatePlane(mark){
   const [origin,min,max]=mark.points;
   return mark.points.length===3&&min.x<origin.x&&min.y<origin.y&&max.x>origin.x&&max.y>origin.y&&
     mark.plane&&['xSpacing','ySpacing','xStep','yStep'].every(key=>Number.isFinite(mark.plane[key])&&mark.plane[key]>0&&mark.plane[key]<=10000)&&
+    (mark.plane.labelScale===undefined||Number.isFinite(mark.plane.labelScale)&&mark.plane.labelScale>=.1&&mark.plane.labelScale<=10)&&
     typeof mark.plane.grid==='boolean'&&typeof mark.plane.labels==='boolean'&&/^#[0-9a-f]{6}$/i.test(mark.color);
 }
 
@@ -24,23 +25,23 @@ export function resizePlane(mark,handle,delta){
   return {...mark,points};
 }
 
-export function planeBounds({points:[,min,max]}){
-  const margin=48;
+export function planeBounds({points:[,min,max],plane}){
+  const margin=48*(plane.labelScale??1);
   return {x:min.x-margin,y:min.y-margin,width:max.x-min.x+2*margin,height:max.y-min.y+2*margin};
 }
 
 export function paintCoordinatePlane(ctx,mark){
-  const [origin,min,max]=mark.points,{xSpacing,ySpacing,xStep,yStep,grid,labels}=mark.plane;
+  const [origin,min,max]=mark.points,{xSpacing,ySpacing,xStep,yStep,grid,labels,labelScale=1}=mark.plane;
   ctx.save();
   ctx.strokeStyle=ctx.fillStyle=mark.color;
   ctx.lineCap='round';ctx.lineJoin='round';
-  ctx.font='10px system-ui';
+  ctx.font=`${10*labelScale}px system-ui`;
   const ticks=(axis,spacing,step)=>{
     const horizontal=axis==='x',cross=horizontal?'y':'x';
-    const first=Math.ceil((min[axis]-origin[axis]+6)/spacing);
-    const last=Math.floor((max[axis]-origin[axis]-6)/spacing);
+    const first=Math.ceil((min[axis]-origin[axis]+6*labelScale)/spacing);
+    const last=Math.floor((max[axis]-origin[axis]-6*labelScale)/spacing);
     // Keep very dense or very large planes readable and cheap to render.
-    const stride=Math.max(1,Math.ceil(12/spacing),Math.ceil((last-first)/160));
+    const stride=Math.max(1,Math.ceil(12*labelScale/spacing),Math.ceil((last-first)/160));
     for(let i=Math.ceil(first/stride)*stride;i<=last;i+=stride){
       if(!i)continue;
       const position=origin[axis]+i*spacing,baseline=origin[cross];
@@ -51,11 +52,11 @@ export function paintCoordinatePlane(ctx,mark){
         ctx.stroke();
       };
       if(grid){ctx.globalAlpha=mark.opacity*.18;ctx.lineWidth=.7;line(min[cross],max[cross]);}
-      ctx.globalAlpha=mark.opacity;ctx.lineWidth=1;line(baseline-3,baseline+3);
-      if(labels&&(horizontal?i%(stride*Math.ceil(24/(spacing*stride)))===0:true)){
+      ctx.globalAlpha=mark.opacity;ctx.lineWidth=1;line(baseline-3*labelScale,baseline+3*labelScale);
+      if(labels&&(horizontal?i%(stride*Math.ceil(24*labelScale/(spacing*stride)))===0:true)){
         const value=Number(((horizontal?i:-i)*step).toPrecision(6));
         ctx.textAlign=horizontal?'center':'right';ctx.textBaseline=horizontal?'top':'middle';
-        ctx.fillText(String(value),horizontal?position:baseline-6,horizontal?baseline+6:position,38);
+        ctx.fillText(String(value),horizontal?position:baseline-6*labelScale,horizontal?baseline+6*labelScale:position,38*labelScale);
       }
     }
   };
@@ -64,13 +65,13 @@ export function paintCoordinatePlane(ctx,mark){
   ctx.beginPath();
   for(const handle of planeHandles(mark)){
     const {axis,sign,x,y}=handle;
-    const size=Math.min(6,Math.abs(handle[axis]-origin[axis])*.4);
+    const size=Math.min(6*labelScale,Math.abs(handle[axis]-origin[axis])*.4);
     const dx=axis==='x'?sign*size:0,dy=axis==='y'?sign*size:0;
     ctx.moveTo(origin.x,origin.y);ctx.lineTo(x,y);
     ctx.moveTo(x-dx+dy*.55,y-dy-dx*.55);ctx.lineTo(x,y);ctx.lineTo(x-dx-dy*.55,y-dy+dx*.55);
   }
   ctx.stroke();
-  if(labels){ctx.textAlign='right';ctx.textBaseline='top';ctx.fillText('0',origin.x-5,origin.y+5);}
+  if(labels){ctx.textAlign='right';ctx.textBaseline='top';ctx.fillText('0',origin.x-5*labelScale,origin.y+5*labelScale);}
   ctx.restore();
 }
 

@@ -1,4 +1,6 @@
-# Paperdesk Classroom 0.8.4
+# Paperdesk Classroom 0.8.5
+
+See [RELEASE-0.8.5.md](RELEASE-0.8.5.md) for the coordinate plane and toolbar updates.
 
 See [RELEASE-0.8.4.md](RELEASE-0.8.4.md) for the student slide fix and simplified default frame.
 

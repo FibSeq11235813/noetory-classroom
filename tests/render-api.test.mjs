@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {planeDefaults,planeHandles,resizePlane} from '../public/coordinate-plane.mjs';
-import {moveObject} from '../public/object-selection.mjs';
+import {moveObject,resizeFactor,scaleObject} from '../public/object-selection.mjs';
 
 test('Render API tracks activity and protects per-student submission feedback',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'paperdesk-release-'));
@@ -66,4 +66,13 @@ test('moving a plane preserves its intervals and dragging one tip changes only t
  const moved=moveObject(resized,15,-20);
  assert.deepEqual(moved.points,[{x:165,y:130},{x:45,y:10},{x:345,y:250}]);
  assert.deepEqual(moved.plane,plane.plane);
+});
+
+test('the bottom-right grip scales both axes, tick spacing, and label size around the opposite corner',()=>{
+ const anchor={x:30,y:30},corner={x:270,y:270};
+ const plane={kind:'coordinatePlane',points:[{x:150,y:150},anchor,corner],plane:{...planeDefaults,yStep:5}};
+ const factor=resizeFactor(anchor,corner,-120,-120);
+ const resized=scaleObject(plane,anchor,factor);
+ assert.deepEqual(resized.points,[{x:90,y:90},anchor,{x:150,y:150}]);
+ assert.deepEqual(resized.plane,{...planeDefaults,xSpacing:12,ySpacing:12,yStep:5,labelScale:.5});
 });
