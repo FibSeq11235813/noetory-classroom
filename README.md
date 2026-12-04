@@ -1,4 +1,6 @@
-# Paperdesk Classroom 0.8.7
+# Paperdesk Classroom 0.8.8
+
+See [RELEASE-0.8.8.md](RELEASE-0.8.8.md) for the smaller default coordinate plane.
 
 See [RELEASE-0.8.7.md](RELEASE-0.8.7.md) for linked coordinate-plane lines.
 

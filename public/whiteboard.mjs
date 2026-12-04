@@ -633,8 +633,9 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
         gesture.objectMove=true;
       }else if(tool==="coordinatePlane"){
         const origin={x:clamp(at.x,12,988),y:clamp(at.y,12,visibleHeight()-12)};
-        const min={x:Math.max(0,origin.x-120),y:Math.max(0,origin.y-120)};
-        const max={x:Math.min(1000,origin.x+120),y:Math.min(visibleHeight(),origin.y+120)};
+        const halfSize=60;
+        const min={x:Math.max(0,origin.x-halfSize),y:Math.max(0,origin.y-halfSize)};
+        const max={x:Math.min(1000,origin.x+halfSize),y:Math.min(visibleHeight(),origin.y+halfSize)};
         const plane={...baseMark("coordinatePlane",[origin,min,max]),width:1.4,plane:{...nextPlane}};
         gesture=null;selectedObjects=new Set([plane]);edit([...marks,plane]);return false;
       }else{
