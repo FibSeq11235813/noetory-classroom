@@ -1,4 +1,4 @@
-export const planeDefaults = Object.freeze({xSpacing:24,ySpacing:24,xStep:1,yStep:1,grid:true,labels:true,snapDivisions:1});
+export const planeDefaults = Object.freeze({xSpacing:10,ySpacing:10,xStep:1,yStep:1,grid:true,labels:true,snapDivisions:1});
 
 export function validCoordinatePlane(mark){
   const [origin,min,max]=mark.points;
@@ -54,7 +54,7 @@ export function paintCoordinatePlane(ctx,mark){
     const first=Math.ceil((min[axis]-origin[axis]+6*labelScale)/spacing);
     const last=Math.floor((max[axis]-origin[axis]-6*labelScale)/spacing);
     // Keep very dense or very large planes readable and cheap to render.
-    const stride=Math.max(1,Math.ceil(12*labelScale/spacing),Math.ceil((last-first)/160));
+    const stride=Math.max(1,Math.ceil(4*labelScale/spacing),Math.ceil((last-first)/160));
     for(let i=Math.ceil(first/stride)*stride;i<=last;i+=stride){
       if(!i)continue;
       const position=origin[axis]+i*spacing,baseline=origin[cross];
@@ -96,4 +96,60 @@ export function rasterCoordinatePlane(mark){
   ctx.setTransform(scale,0,0,scale,-x*scale,-y*scale);
   paintCoordinatePlane(ctx,mark);
   return {image:canvas.toDataURL('image/png'),points:[{x,y},{x:x+canvas.width/scale,y:y+canvas.height/scale}]};
+}
+
+export function planeContains({points:[,min,max]},at){
+  return at.x>=min.x&&at.x<=max.x&&at.y>=min.y&&at.y<=max.y;
+}
+
+export function planeLineEnds({points:[,min,max]},a,b){
+  const length=Math.hypot(b.x-a.x,b.y-a.y);
+  if(length<1e-8)return null;
+  const direction={x:(b.x-a.x)/length,y:(b.y-a.y)/length};
+  let enter=-Infinity,exit=Infinity;
+  for(const axis of ['x','y']){
+    if(Math.abs(direction[axis])<1e-10){
+      if(a[axis]<min[axis]||a[axis]>max[axis])return null;
+      continue;
+    }
+    const near=(min[axis]-a[axis])/direction[axis],far=(max[axis]-a[axis])/direction[axis];
+    enter=Math.max(enter,Math.min(near,far));
+    exit=Math.min(exit,Math.max(near,far));
+  }
+  if(enter>exit)return null;
+  const beyond=7;
+  return [enter-beyond,exit+beyond].map(t=>({x:a.x+t*direction.x,y:a.y+t*direction.y}));
+}
+
+export function refreshPlaneLines(previous,next){
+  const links=next.filter(mark=>mark.kind==='line'&&mark.planeLine);
+  if(!links.length)return next;
+  const byId=new Map(next.filter(mark=>mark.geometryId).map(mark=>[mark.geometryId,mark]));
+  const oldPlanes=new Map(previous.filter(mark=>mark.kind==='coordinatePlane'&&mark.geometryId).map(mark=>[mark.geometryId,mark]));
+  const movedPoints=new Map();
+  for(const {planeLine:{planeId,pointIds}} of links){
+    const plane=byId.get(planeId),old=oldPlanes.get(planeId);
+    if(!plane||!old||plane===old)continue;
+    const origin=plane.points[0],before=old.points[0];
+    const sx=plane.plane.xSpacing/old.plane.xSpacing,sy=plane.plane.ySpacing/old.plane.ySpacing;
+    if(origin.x===before.x&&origin.y===before.y&&sx===1&&sy===1)continue;
+    for(const id of pointIds){
+      const point=byId.get(id);
+      if(!point||movedPoints.has(id))continue;
+      const {x,y}=previous.find(mark=>mark.geometryId===id)?.points[0]??point.points[0];
+      movedPoints.set(id,{...point,points:[{x:origin.x+(x-before.x)*sx,y:origin.y+(y-before.y)*sy}]});
+    }
+  }
+  return next.map(mark=>{
+    if(movedPoints.has(mark.geometryId))return movedPoints.get(mark.geometryId);
+    if(mark.kind!=='line'||!mark.planeLine)return mark;
+    const {planeId,pointIds}=mark.planeLine,plane=byId.get(planeId);
+    const anchors=pointIds.map(id=>(movedPoints.get(id)||byId.get(id))?.points[0]);
+    if(!plane||anchors.some(at=>!at)){
+      const {planeLine,...ordinary}=mark;
+      return ordinary;
+    }
+    const points=planeLineEnds(plane,...anchors)||anchors;
+    return points.every((p,i)=>p.x===mark.points[i].x&&p.y===mark.points[i].y)?mark:{...mark,points};
+  });
 }

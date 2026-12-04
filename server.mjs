@@ -115,6 +115,12 @@ function jpeg(value) {
   return bytes;
 }
 function validateObject(mark){
+  const validId=value=>typeof value==="string"&&value.length>0&&value.length<=64;
+  if(mark.geometryId!==undefined&&(!["point","coordinatePlane"].includes(mark.kind)||!validId(mark.geometryId)))fail(400,"Invalid geometry ID.");
+  if(mark.planeLine!==undefined){
+    const link=mark.planeLine;
+    if(mark.kind!=="line"||mark.arrows!=="both"||mark.points.length!==2||!link||!validId(link.planeId)||!Array.isArray(link.pointIds)||link.pointIds.length!==2||!link.pointIds.every(validId)||link.pointIds[0]===link.pointIds[1])fail(400,"Invalid coordinate-plane line.");
+  }
   if(mark.kind==="coordinatePlane"&&(!validCoordinatePlane(mark)||!Number.isFinite(mark.width)||mark.width<=0||mark.width>60||!Number.isFinite(mark.opacity)||mark.opacity<0||mark.opacity>1))fail(400,"Invalid coordinate plane.");
   if(mark.kind!=="text")return;
   if(mark.points.length!==2||typeof mark.text!=="string"||!mark.text.trim()||mark.text.length>3000||!Number.isFinite(mark.fontSize)||mark.fontSize<6||mark.fontSize>100||!['left','center','right'].includes(mark.align)||typeof mark.color!=="string"||!/^#[0-9a-f]{6}$/i.test(mark.color)||mark.points[1].x<=mark.points[0].x||mark.points[1].y<=mark.points[0].y)fail(400,"Invalid text box.");

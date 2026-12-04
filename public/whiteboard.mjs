@@ -1,4 +1,4 @@
-import {planeDefaults,planeHandles,resizePlane} from "./coordinate-plane.mjs";
+import {planeDefaults,planeHandles,resizePlane,planeContains,planeLineEnds,refreshPlaneLines} from "./coordinate-plane.mjs";
 import {textImage,textLayout,resizeTextBox} from "./text-object.mjs";
 import {createFloatingTools} from "./floating-tools.mjs?sync=81";
 import {TOOL_CATALOG,defaultToolPolicy} from "./tool-policy.mjs";
@@ -192,7 +192,16 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     find(".ink-undo").disabled=!undo.length;find(".ink-redo").disabled=!redo.length;
     onChange(clone(marks),{zoom,scratch:find(".board-scratch").checked,crop:clone(crop)});onPreview();
   }
-  function edit(next){undo.push(marks);if(undo.length>80)undo.shift();marks=next;redo=[];changed();redraw();}
+  function linkedMarks(previous,next){
+    const updated=refreshPlaneLines(previous,next);
+    if(updated!==next)selectedObjects=new Set(updated.filter((mark,i)=>selectedObjects.has(next[i])));
+    return updated;
+  }
+  function edit(next){
+    undo.push(marks);if(undo.length>80)undo.shift();
+    // Drag previews already apply the plane transform from the original positions.
+    marks=linkedMarks(next,next);redo=[];changed();redraw();
+  }
   function liveSelection(){return [...selectedObjects].filter(mark=>marks.includes(mark));}
   function deleteSelection(){
     cancel();const selected=new Set(liveSelection());if(!selected.size)return;
@@ -200,7 +209,32 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
   }
   find(".selection-delete").onclick=deleteSelection;
   find(".selection-delete").title="Delete selected (Delete / Backspace)";
+  function nearbyPlanePoint(at){
+    let nearest=null,radius=12/scale;
+    for(const mark of marks){
+      if(mark.kind!=="point")continue;
+      const gap=distance(at,mark.points[0]);
+      if(gap<=radius&&marks.some(plane=>plane.kind==="coordinatePlane"&&planeContains(plane,mark.points[0]))){
+        nearest=mark;radius=gap;
+      }
+    }
+    return nearest;
+  }
+  function throughPointsLine(start,end){
+    if(!start||!end||start===end)return null;
+    const plane=marks.findLast(mark=>mark.kind==="coordinatePlane"&&[start,end].every(point=>{
+      const linked=marks.find(line=>line.kind==="line"&&line.planeLine?.pointIds.includes(point.geometryId));
+      return planeContains(mark,point.points[0])&&(!linked||linked.planeLine.planeId===mark.geometryId);
+    }));
+    if(!plane)return null;
+    const points=planeLineEnds(plane,start.points[0],end.points[0]);
+    return points?{plane,points}:null;
+  }
   function snapPoint(at,lines=true){
+    if(tool==="line"&&find(".line-arrows").value==="both"&&find(".object-snap").checked){
+      const point=nearbyPlanePoint(at);
+      if(point){snapIndicator=point.points[0];return snapIndicator;}
+    }
     const result=find(".object-snap").checked?snapGeometry(at,marks,12/scale,{lines,lattice:["line","point"].includes(tool)}):{point:at,target:false};
     snapIndicator=result.target?result.point:null;return result.point;
   }
@@ -526,7 +560,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     const active=gesture;
     const next=eraseSweep(marks,active.lastErase||at,at,Math.max(.05,Number(find(".ink-width").value)/2));
     active.lastErase=at;eraserAt=at;positionEraser();
-    if(next!==marks){if(!active.eraseOriginal)active.eraseOriginal=marks;marks=next;redraw();onPreview();}
+    if(next!==marks){if(!active.eraseOriginal)active.eraseOriginal=marks;marks=linkedMarks(next,next);redraw();onPreview();}
   }
   function showZoomBox(a,b){
     const box=find(".zoom-selection");box.hidden=false;
@@ -545,6 +579,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     if((readOnly&&!selectionCallback)||!source||!readOnly&&!allowedTools[tool])return false;
     event.preventDefault();
     let at=point(event);if(!at)return false;
+    const startPoint=tool==="line"&&find(".line-arrows").value==="both"&&find(".object-snap").checked?nearbyPlanePoint(at):null;
     snapIndicator=null;if(["line","point"].includes(tool))at=snapPoint(at);
     // preventDefault keeps tablet input stable, but also suppresses native focus.
     // Explicitly leave the join/name/width field before routing drawing shortcuts.
@@ -553,6 +588,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
       if(document.activeElement!==viewport)viewport.focus({preventScroll:true});
     }
     gesture={id:event.pointerId,contact:true,stabilize:find(".ink-stabilize").checked,pointerType:event.pointerType,start:at,time:event.timeStamp,scale,lastAngle:0,sweep:0};
+    gesture.startPlanePoint=startPoint;
     if(selectionCallback||allowedTools.zoom&&(event.altKey||tool==="zoom")){
       gesture.zoomBox=true;gesture.end=at;showZoomBox(at,at);
     }else if(pendingSnippet){
@@ -657,7 +693,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
       const dx=at.x-active.start.x,dy=at.y-active.start.y;
       if(!active.objectMoved&&Math.hypot(dx,dy)*scale<3)return;
       active.objectMoved=true;selectedObjects=new Set();
-      marks=active.objectOriginal.map(mark=>{
+      const movedMarks=active.objectOriginal.map(mark=>{
         if(!active.objectSelected.has(mark))return mark;
         let moved;
         if(active.axisHandle){
@@ -668,7 +704,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
           moved=resizeTextBox(ink,mark,width,{fromLeft});
         }else moved=active.resizeAnchor?scaleObject(mark,active.resizeAnchor,resizeFactor(active.resizeAnchor,active.resizeCorner,dx,dy)):moveObject(mark,dx,dy);
         selectedObjects.add(moved);return moved;
-      });redraw();onPreview();return;
+      });marks=linkedMarks(active.objectOriginal,movedMarks);redraw();onPreview();return;
     }
     if(active.objectBox){active.end=at;showZoomBox(active.start,at);return;}
     if(active.zoomBox){active.end=at;showZoomBox(active.start,at);return;}
@@ -712,7 +748,15 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
         else{const dx=at.x-active.start.x,dy=at.y-active.start.y,length=Math.max(Math.abs(dx),Math.abs(dy));end={x:active.start.x+Math.sign(dx||1)*length,y:active.start.y+Math.sign(dy||1)*length};}
       }
       if(tool==="line"){const target=snapPoint(at);if(snapIndicator)end=target;}
-      draft.points[1]=end;
+      const endPoint=active.startPlanePoint&&nearbyPlanePoint(at);
+      const through=endPoint&&throughPointsLine(active.startPlanePoint,endPoint);
+      if(through){
+        active.through={...through,anchors:[active.startPlanePoint,endPoint]};
+        draft.points=through.points;
+      }else {
+        active.through=null;
+        draft.points=[active.start,end];
+      }
     }
     redraw();onPreview();
   }
@@ -741,10 +785,17 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
       return;
     }
     // Do not append the lift packet. Several tablets report a reset position on lift.
-    const result=draft,wasSnippet=gesture.snippet;
+    const result=draft,wasSnippet=gesture.snippet,through=gesture.through;
     if(result&&!wasSnippet&&drawingTools.includes(tool))finishContact(result,gesture);
     inputCheck?.processed(event,null,null,"end");cancel();
-    if(result&&!result.guideOnly)edit([...marks,result]);
+    if(through&&result){
+      const planeId=through.plane.geometryId||crypto.randomUUID();
+      const anchors=through.anchors.map(point=>({...point,geometryId:point.geometryId||crypto.randomUUID()}));
+      const replacements=new Map([[through.plane,{...through.plane,geometryId:planeId}],
+        ...through.anchors.map((point,i)=>[point,anchors[i]])]);
+      result.planeLine={planeId,pointIds:anchors.map(point=>point.geometryId)};
+      edit([...marks.map(mark=>replacements.get(mark)||mark),result]);
+    }else if(result&&!result.guideOnly)edit([...marks,result]);
     if(wasSnippet){pendingSnippet=null;choose("pen");status("Snippet placed. Undo removes it.");}
   }
   const inputSelect=find(".input-mode");

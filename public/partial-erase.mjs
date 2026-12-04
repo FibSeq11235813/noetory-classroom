@@ -5,7 +5,8 @@ function erasePath(mark,from,center,radius){
   const points=pathPoints(mark),r=radius+mark.width/2;
   if(points.length===1){const p=points[0],dx=center.x-from.x,dy=center.y-from.y,t=Math.max(0,Math.min(1,((p.x-from.x)*dx+(p.y-from.y)*dy)/(dx*dx+dy*dy||1)));return Math.hypot(p.x-from.x-t*dx,p.y-from.y-t*dy)<=r?[]:[mark];}
   let fragments=[],current=[],travel=0,startOffset=0,hit=false;
-  const flush=()=>{if(current.length>1)fragments.push({...mark,kind:'path',points:current,dashOffset:(mark.dashOffset||0)+startOffset});current=[];};
+  const {planeLine,geometryId,...style}=mark;
+  const flush=()=>{if(current.length>1)fragments.push({...style,kind:'path',points:current,dashOffset:(mark.dashOffset||0)+startOffset});current=[];};
   const lerp=(a,b,t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,p:(a.p??.5)+((b.p??.5)-(a.p??.5))*t});
   for(let i=1;i<points.length;i++){
     const a=points[i-1],b=points[i],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);

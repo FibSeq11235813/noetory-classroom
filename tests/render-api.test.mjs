@@ -74,5 +74,5 @@ test('the bottom-right grip scales both axes, tick spacing, and label size aroun
  const factor=resizeFactor(anchor,corner,-120,-120);
  const resized=scaleObject(plane,anchor,factor);
  assert.deepEqual(resized.points,[{x:90,y:90},anchor,{x:150,y:150}]);
- assert.deepEqual(resized.plane,{...planeDefaults,xSpacing:12,ySpacing:12,yStep:5,labelScale:.5});
+ assert.deepEqual(resized.plane,{...planeDefaults,xSpacing:5,ySpacing:5,yStep:5,labelScale:.5});
 });

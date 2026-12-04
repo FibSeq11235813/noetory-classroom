@@ -1,4 +1,6 @@
-# Paperdesk Classroom 0.8.6
+# Paperdesk Classroom 0.8.7
+
+See [RELEASE-0.8.7.md](RELEASE-0.8.7.md) for linked coordinate-plane lines.
 
 See [RELEASE-0.8.6.md](RELEASE-0.8.6.md) for coordinate-plane snapping.
 
