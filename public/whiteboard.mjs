@@ -12,6 +12,8 @@ import {contactPoint,appendContact,finishContact} from "./tablet-input.mjs";
 import {bindPointerInput,defaultInputMode} from "./pointer-input.mjs";
 import {attachInputCheck} from "./input-check.mjs";
 import {normalizeFrame,adjustFrame,visiblePageFrame} from "./presentation-frame.mjs";
+const drawingTools=["pen","pencil","highlighter"];
+const instruments=["protractor","compass","ruler"];
 let activeInkBoard=null;
 export function historyShortcut(event){
   if(event.defaultPrevented||event.isComposing||event.altKey||!(event.ctrlKey||event.metaKey))return null;
@@ -38,14 +40,22 @@ export function bytesToBase64(bytes){
   for(let offset=0;offset<bytes.length;offset+=32768)value+=String.fromCharCode(...bytes.subarray(offset,offset+32768));
   return btoa(value);
 }
+function toolGroup(label,tools,initial){
+  return `<div class="ink-tool-group" data-label="${label}" data-initial="${initial}">
+    <button type="button" class="icon-button ink-group-toggle" aria-expanded="false"></button>
+    <div class="ink-group-options" popover aria-label="${label}" role="group">
+      ${tools.map(name=>`<button type="button" data-ink-tool="${name}">${icon(name)}<span>${TOOL_CATALOG[name]}</span></button>`).join("")}
+    </div>
+  </div>`;
+}
 export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropChange=()=>{},onViewportChange=()=>{},onManualFrame=()=>{},onFrameDefaults=()=>{},classTimer=false,readOnly=false,autoFitOnResize=readOnly,teacher=false}={}){
   root.classList.add("whiteboard-workspace");
   root.innerHTML=`
     <div class="board-tools" ${readOnly?"hidden":""}>
       <div class="actions tool-rail" role="toolbar" aria-label="Drawing tools">
-        <button data-ink-tool="select">Select and move</button><button data-ink-tool="pen" aria-pressed="true">Pen</button><button data-ink-tool="highlighter">Highlighter</button><button data-ink-tool="eraser">Eraser</button>
+        <button data-ink-tool="select">Select and move</button>${toolGroup("Drawing tools",drawingTools,"pen")}<button data-ink-tool="eraser">Eraser</button>
         <button data-ink-tool="point">Point</button><button data-ink-tool="text">Text</button><button data-ink-tool="line">Line</button><button data-ink-tool="rect">Rectangle</button><button data-ink-tool="ellipse">Ellipse</button>
-        <button data-ink-tool="protractor">Protractor</button><button data-ink-tool="compass">Compass</button><button data-ink-tool="pan">Pan</button><button data-ink-tool="zoom" title="Alt + drag also zooms to a rectangle">Zoom box</button>
+        ${toolGroup("Geometry instruments",instruments,"protractor")}<button data-ink-tool="pan">Pan</button>
       </div>
       <div class="actions">
         <div class="ink-swatches"></div><label>Color <input class="ink-color" type="color" value="#174a87"></label>
@@ -56,7 +66,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
       </div>
       <div class="actions">
         <button class="ink-undo" disabled>Undo</button><button class="ink-redo" disabled>Redo</button><button class="selection-delete" disabled>Delete selected</button><button class="board-out" aria-label="Zoom slide out">−</button><output class="board-zoom">100%</output><button class="board-in" aria-label="Zoom slide in">+</button>
-        <button class="board-fit">Fit page</button><button class="board-width">Fit width</button>
+        <button class="board-fit">Fit page</button><button class="board-width">Fit width</button><button data-ink-tool="zoom">Zoom box</button>
         <label ${teacher?"hidden":""}><input class="board-scratch" type="checkbox">Extra scratch space</label>
         <button class="board-timer-toggle">Timer</button>
         <button class="frame-toggle" aria-pressed="false" ${teacher?"":"hidden"}>Adjust clean-screen frame</button><button class="frame-standard" ${teacher?"":"hidden"}>Default frame settings</button><button class="frame-reset" ${teacher?"":"hidden"}>Full page on clean screen</button>
@@ -73,7 +83,30 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
   const boardStage=document.createElement("div");boardStage.className="board-stage";
   const surface=find(".native-viewport");surface.before(boardStage);boardStage.append(surface,find(".tool-rail"));
   if(readOnly)find(".tool-rail").hidden=true;
-  for(const button of root.querySelectorAll("[data-ink-tool]"))iconButton(button,button.dataset.inkTool);
+  const toolButtons=[...root.querySelectorAll("[data-ink-tool]")];
+  for(const button of toolButtons){
+    if(!button.closest(".ink-group-options"))iconButton(button,button.dataset.inkTool);
+  }
+  find('[data-ink-tool="zoom"]').title="Zoom box (or Alt + drag)";
+  const toolGroups=[...root.querySelectorAll(".ink-tool-group")].map(group=>{
+    const trigger=group.querySelector(".ink-group-toggle");
+    const options=group.querySelector(".ink-group-options");
+    trigger.popoverTargetElement=options;
+    options.addEventListener("beforetoggle",event=>{
+      const open=event.newState==="open";
+      trigger.setAttribute("aria-expanded",String(open));
+      if(!open)return;
+      const bounds=trigger.getBoundingClientRect();
+      options.style.right=Math.max(8,window.innerWidth-bounds.left+6)+"px";
+      options.style.setProperty("--tool-menu-top",bounds.top+"px");
+    });
+    options.addEventListener("toggle",()=>{
+      if(options.matches(":popover-open")){
+        (options.querySelector('[aria-pressed="true"]:not([hidden])')||options.querySelector("button:not([hidden])"))?.focus();
+      }
+    });
+    return {group,trigger,options,preferred:group.dataset.initial};
+  });
   for(const [selector,name] of [[".selection-delete","trash"],[".ink-undo","undo"],[".ink-redo","redo"],[".board-out","minus"],[".board-in","plus"],[".board-fit","fit"],[".board-width","width"],[".board-timer-toggle","timer"],[".frame-toggle","frame"],[".frame-standard","settings"],[".frame-reset","screen"]])iconButton(find(selector),name);
   const settingsRow=find(".board-tools > .actions"),advanced=document.createElement("details");
   advanced.className="advanced-ink-settings";
@@ -127,32 +160,64 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
   function geometry(){
     find(".line-arrows-label").hidden=tool!=="line";
     find(".text-tools").hidden=tool!=="text";
-    const active=["compass","protractor"].includes(tool);
+    const active=instruments.includes(tool);
     find(".geometry-tools").hidden=!active;
     find(".geometry-help").textContent=tool==="compass"?"Place the pin. Drag the tip to set the radius (snaps to points). Rotate aims without ink; drag the pencil barrel to draw. Width sets the ink thickness.":"Place the center, rotate the baseline, and drag near an edge to measure.";
-    find(".rotation-label").hidden=find(".ray-label").hidden=tool!=="protractor";
+    if(tool==="ruler")find(".geometry-help").textContent="Click to place the straightedge. Drag its center to move it, or drag along the edge to draw.";
+    find(".rotation-label").hidden=tool==="compass";
+    find(".ray-label").hidden=tool!=="protractor";
     find(".guide-circle").hidden=find(".compass-controls").hidden=tool!=="compass";
   }
-  const presets={pen:{color:"#174a87",width:.5,opacity:100},highlighter:{color:"#ffdd3e",width:.5,opacity:32},shape:{color:"#174a87",width:.5,opacity:100},eraser:{color:"#174a87",width:25,opacity:100}};
-  for(const name of ["line","rect","ellipse","compass","protractor","pan","zoom","select","point","text"])presets[name]={...presets.shape};
-  const presetKey=value=>value;
+  const presets={pen:{color:"#174a87",width:.5,opacity:100},pencil:{color:"#414b58",width:.3,opacity:80},highlighter:{color:"#ffdd3e",width:.5,opacity:32},shape:{color:"#174a87",width:.5,opacity:100},eraser:{color:"#174a87",width:25,opacity:100}};
+  for(const name of ["line","rect","ellipse","compass","protractor","ruler","pan","zoom","select","point","text"])presets[name]={...presets.shape};
+  function updateToolButtons(){
+    for(const button of toolButtons){
+      button.hidden=!allowedTools[button.dataset.inkTool];
+      button.setAttribute("aria-pressed",String(button.dataset.inkTool===tool&&!button.hidden));
+    }
+    for(const item of toolGroups){
+      const visible=[...item.options.querySelectorAll("button:not([hidden])")];
+      item.group.hidden=!visible.length;
+      if(item.group.hidden){
+        item.options.hidePopover();
+        continue;
+      }
+      const active=visible.find(button=>button.dataset.inkTool===tool);
+      if(active)item.preferred=tool;
+      const display=active||visible.find(button=>button.dataset.inkTool===item.preferred)||visible[0];
+      const name=display.dataset.inkTool;
+      iconButton(item.trigger,name,`${item.group.dataset.label} (${TOOL_CATALOG[name]})`);
+      item.trigger.insertAdjacentHTML("beforeend",'<span class="ink-group-indicator" aria-hidden="true"></span>');
+      item.trigger.classList.toggle("ink-group-active",Boolean(active));
+    }
+  }
   function choose(next){
     if(!allowedTools[next])return;
     finishWidthAdjustment();
     pendingSnippet=null;
-    const oldKey=presetKey(tool),nextKey=presetKey(next);
+    const oldKey=tool,nextKey=next;
     presets[oldKey]={color:find(".ink-color").value,width:find(".ink-width").value,opacity:find(".ink-opacity").value};
-    cancel();tool=next;if(tool!=="select")selectedObjects.clear();
-    for(const button of root.querySelectorAll("[data-ink-tool]"))button.setAttribute("aria-pressed",String(button.dataset.inkTool===tool));
+    cancel();
+    if(next!==tool&&instruments.includes(next))guide=null;
+    tool=next;if(tool!=="select")selectedObjects.clear();
+    updateToolButtons();
     inkCanvas.style.cursor=tool==="pan"?"grab":tool==="select"?"default":"crosshair";
     if(oldKey!==nextKey){
       const preset=presets[nextKey];find(".ink-color").value=preset.color;find(".ink-width").value=preset.width;find(".ink-opacity").value=preset.opacity;
     }
     geometry();positionEraser();redraw();
-    settingsRow.hidden=false;floating?.activateDrawing();
+    settingsRow.hidden=false;floating?.activateDrawing();onPreview();
 
   }
-  for(const button of root.querySelectorAll("[data-ink-tool]"))button.onclick=()=>choose(button.dataset.inkTool);
+  for(const button of toolButtons)button.onclick=()=>{
+    const group=toolGroups.find(item=>item.options.contains(button));
+    choose(button.dataset.inkTool);
+    if(group){
+      group.options.hidePopover();
+      group.trigger.focus();
+    }
+  };
+  updateToolButtons();
   for(const color of ["#174a87","#161c25","#c52d42","#11714b","#8042ac","#ffdd3e","#f47c24","#ffffff"]){
     const button=document.createElement("button");button.className="ink-swatch";button.style.background=color;
     button.setAttribute("aria-label","Ink color "+color);button.title=color;button.onclick=()=>find(".ink-color").value=color;find(".ink-swatches").append(button);
@@ -303,13 +368,21 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
   };
   function guidePaint(context,overlay=null){
     const activeGuide=overlay?.center||guide,activeTool=overlay?.tool||tool;
-    if(!activeGuide||!["compass","protractor"].includes(activeTool))return;
+    if(!activeGuide||!instruments.includes(activeTool))return;
     context.save();context.translate(activeGuide.x,activeGuide.y);context.strokeStyle="#176cc7";context.fillStyle="#176cc71f";context.lineWidth=1.2;
     const r=overlay?.radius??radius();context.beginPath();
     if(activeTool==="compass"){
       context.restore();paintCompass(context,activeGuide,r,overlay?.angle??compassAngle,scale,{locked:overlay?.locked??compassLocked,color:overlay?.color??find(".ink-color").value,tip:overlay?.tip??find(".compass-tip").selectedOptions[0].textContent});return;
     }
-    else {
+    if(activeTool==="ruler"){
+      context.rotate(overlay?.rotation??rotation());
+      context.fillRect(-r,0,2*r,22);context.strokeRect(-r,0,2*r,22);
+      context.beginPath();
+      for(let x=-Math.floor(r/10)*10;x<=r;x+=10){
+        context.moveTo(x,0);context.lineTo(x,x%50===0?13:7);
+      }
+      context.stroke();context.rotate(-(overlay?.rotation??rotation()));
+    }else {
       context.rotate(overlay?.rotation??rotation());context.arc(0,0,r,Math.PI,Math.PI*2);context.closePath();context.fill();context.stroke();
       context.font="11px system-ui";context.textAlign="center";context.fillStyle="#174a87";
       for(let angle=0;angle<=180;angle+=5){
@@ -418,7 +491,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
       if(document.activeElement!==viewport)viewport.focus({preventScroll:true});
     }
     gesture={id:event.pointerId,contact:true,stabilize:find(".ink-stabilize").checked,pointerType:event.pointerType,start:at,time:event.timeStamp,scale,lastAngle:0,sweep:0};
-    if(selectionCallback||event.altKey||tool==="zoom"){
+    if(selectionCallback||allowedTools.zoom&&(event.altKey||tool==="zoom")){
       gesture.zoomBox=true;gesture.end=at;showZoomBox(at,at);
     }else if(pendingSnippet){
       const width=Math.min(pendingSnippet.width||250,1000-at.x,(visibleHeight()-at.y)*pendingSnippet.ratio);
@@ -464,14 +537,32 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
       gesture.grabAngle=direction(guide,at);gesture.lastAngle=gesture.grabAngle;gesture.originalAngle=compassAngle;
       gesture.grabDistance=distance(guide,at);
       gesture.compassInk=compassMark(gesture.center,compassAngle,0);
+    }else if(tool==="ruler"){
+      const angle=rotation(),r=radius();
+      const offset=guide?at.x-guide.x:0,height=guide?at.y-guide.y:0;
+      if(!guide||Math.abs(offset*Math.cos(angle)+height*Math.sin(angle))>r+14/scale||
+        Math.abs(-offset*Math.sin(angle)+height*Math.cos(angle))>Math.max(22,14/scale)){
+        guide=at;gesture=null;redraw();onPreview();return false;
+      }
+      gesture.center={...guide};gesture.move=distance(guide,at)<10/scale;
+      if(!gesture.move){
+        gesture.rulerAngle=angle;gesture.rulerRadius=r;
+        const start=rulerPoint(at,gesture);
+        draft=baseMark("line",[start,start]);draft.guideOnly=true;
+      }
     }else if(tool==="protractor"){
       if(!guide||distance(guide,at)>radius()+22){guide=at;gesture=null;redraw();return false;}
       gesture.center={...guide};gesture.move=distance(guide,at)<14;
       gesture.startAngle=gesture.lastAngle=direction(guide,at);
-    }else draft=baseMark(tool,["line","rect","ellipse"].includes(tool)?[at,at]:[at],event);
+    }else draft=baseMark(tool==="pencil"?"pen":tool,["line","rect","ellipse"].includes(tool)?[at,at]:[at],event);
     if(draft){gesture.rawPoint={...at};gesture.filter={raw:{...at},filtered:{...at},time:event.timeStamp,velocityX:0,velocityY:0};}
     inputCheck?.processed(event,at,at,"start");
     redraw();return true;
+  }
+  function rulerPoint(at,{center,rulerAngle,rulerRadius}){
+    const x=at.x-center.x,y=at.y-center.y;
+    const along=x*Math.cos(rulerAngle)+y*Math.sin(rulerAngle);
+    return polar(center,clamp(along,-rulerRadius,rulerRadius),rulerAngle);
   }
   function movePointer(event){
     const active=gesture;
@@ -521,11 +612,14 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
       redraw();onPreview();return;
     }
     if(active.move){guide={x:active.center.x+at.x-active.start.x,y:active.center.y+at.y-active.start.y};}
-    else if(tool==="protractor"){
+    else if(tool==="ruler"){
+      draft.points[1]=rulerPoint(at,active);
+      draft.guideOnly=distance(...draft.points)*scale<2;
+    }else if(tool==="protractor"){
       const angle=direction(active.center,at),degrees=(((rotation()-angle)*180/Math.PI)%360+360)%360;
       find(".guide-angle").textContent=degrees.toFixed(1)+"°";
       draft=baseMark("line",[active.center,at]);draft.guideOnly=!find(".guide-ray").checked;
-    }else if(["pen","highlighter"].includes(tool)){
+    }else if(drawingTools.includes(tool)){
       const accepted=appendContact(draft,at,event,active);
       inputCheck?.processed(event,at,accepted?draft.points.at(-1):null,accepted?"draw":"skip");
     }else{
@@ -565,7 +659,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     }
     // Do not append the lift packet. Several tablets report a reset position on lift.
     const result=draft,wasSnippet=gesture.snippet;
-    if(result&&!wasSnippet&&["pen","highlighter"].includes(tool))finishContact(result,gesture);
+    if(result&&!wasSnippet&&drawingTools.includes(tool))finishContact(result,gesture);
     inputCheck?.processed(event,null,null,"end");cancel();
     if(result&&!result.guideOnly)edit([...marks,result]);
     if(wasSnippet){pendingSnippet=null;choose("pen");status("Snippet placed. Undo removes it.");}
@@ -647,7 +741,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
   }
   if(!readOnly){
     function startWidthAdjustment(event){
-      if(!source||event.button!==2||!event.altKey||!["pen","highlighter","eraser","line","rect","ellipse","compass","protractor"].includes(tool))return;
+      if(!source||event.button!==2||!event.altKey||!["eraser","line","rect","ellipse",...drawingTools,...instruments].includes(tool))return;
       event.preventDefault();event.stopImmediatePropagation();cancel();activeInkBoard=root;
       viewport.focus({preventScroll:true});
       widthAdjustment={x:event.clientX,y:event.clientY,width:clamp(Number(find(".ink-width").value)||.5,.1,60),id:event.pointerId};
@@ -814,13 +908,13 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     return output.toDataURL("image/png");
   }
   return {setSource,fit,
-    getToolOverlay:()=>guide&&["compass","protractor"].includes(tool)?{tool,center:{...guide},radius:radius(),rotation:rotation(),angle:compassAngle,locked:compassLocked,color:find(".ink-color").value,tip:find(".compass-tip").selectedOptions[0].textContent}:null,
+    getToolOverlay:()=>guide&&allowedTools[tool]&&instruments.includes(tool)?{tool,center:{...guide},radius:radius(),rotation:rotation(),angle:compassAngle,locked:compassLocked,color:find(".ink-color").value,tip:find(".compass-tip").selectedOptions[0].textContent}:null,
     setToolOverlay:value=>{mirroredGuide=value;redraw();},
     setToolPolicy:value=>{
       allowedTools={...defaultToolPolicy(),...value};floating?.setPolicy(allowedTools);
-      for(const b of root.querySelectorAll("[data-ink-tool]"))b.hidden=!allowedTools[b.dataset.inkTool];
+      updateToolButtons();
       if(!allowedTools[tool]){
-        cancel();const fallback=["pen","pan","select","zoom"].find(key=>allowedTools[key]);
+        cancel();const fallback=["pen","pan","select","zoom",...toolButtons.map(button=>button.dataset.inkTool)].find(key=>allowedTools[key]);
         if(fallback)choose(fallback);else {settingsRow.hidden=true;find(".geometry-tools").hidden=true;find(".text-tools").hidden=true;}
       }
     },

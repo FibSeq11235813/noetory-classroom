@@ -1,4 +1,4 @@
-import {defaultToolPolicy,normalizeToolPolicy} from "./public/tool-policy.mjs";
+import {studentToolPolicy,normalizeToolPolicy} from "./public/tool-policy.mjs";
 import {defaultClassTimer,updateClassTimer} from "./public/class-timer-state.mjs";
 import {createServer} from "node:http";
 import {randomBytes,randomInt,createHash,timingSafeEqual} from "node:crypto";
@@ -239,7 +239,7 @@ async function api(req,res,path) {
   if(format&& !((section==="slides"&&format==="pdf")||(section==="submissions"&&format==="work")))fail(404,"Unknown endpoint.");
   const room=requireRoom(code);
   const teacher=authorized(req,room);
-  if(!section && method==="GET") return send(res,200,{code,title:room.title,slides:query.slides.all(code).map(slide=>({...slide,graph:slide.graph?JSON.parse(slide.graph):null})),teacher,tools:room.tools?JSON.parse(room.tools):defaultToolPolicy(),timer:room.timer?JSON.parse(room.timer):defaultClassTimer(),serverTime:Date.now()});
+  if(!section && method==="GET") return send(res,200,{code,title:room.title,slides:query.slides.all(code).map(slide=>({...slide,graph:slide.graph?JSON.parse(slide.graph):null})),teacher,tools:studentToolPolicy(room.tools?JSON.parse(room.tools):null),timer:room.timer?JSON.parse(room.timer):defaultClassTimer(),serverTime:Date.now()});
   if(!section && method==="PATCH") {
     if(!teacher)fail(403,"Only the teacher can change class controls.");
     const body=await json(req,4096);

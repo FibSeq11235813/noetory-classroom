@@ -343,3 +343,29 @@ button.tree-card-title{cursor:grab;touch-action:none}
 
 /* Live clean-screen camera toggle */
 #followClean{font-size:11px;white-space:nowrap;min-height:30px;padding:4px 8px;border-radius:6px}#followClean[aria-pressed="true"]{background:#176858;color:white;border-color:#176858}#followClean[aria-pressed="false"]{background:#fff;color:#35485c;border-color:#91a5b8}
+
+/* Tool families share one rail slot. The popover sits over the canvas. */
+.ink-tool-group{flex:none}
+.ink-group-toggle{position:relative}
+.tool-rail .ink-group-toggle:is(.ink-group-active,[aria-expanded=true]){
+  background:#176858;color:#fff;border-color:#5cbb9f
+}
+.ink-group-indicator{
+  position:absolute;right:3px;bottom:3px;width:5px;height:5px;
+  background:currentColor;clip-path:polygon(100% 0,100% 100%,0 100%);opacity:.85
+}
+.ink-group-options{
+  position:fixed;inset:auto;margin:0;
+  top:clamp(8px,var(--tool-menu-top,8px),calc(100dvh - 128px));
+  max-width:calc(100vw - 60px);max-height:calc(100dvh - 16px);
+  overflow:auto;padding:4px;border:1px solid #506174;border-radius:8px;
+  background:#25303d;color:#eef4fa;box-shadow:0 4px 16px #17202b40
+}
+.ink-group-options button{
+  display:flex;align-items:center;gap:8px;text-align:left;white-space:nowrap;
+  color:inherit;background:transparent;border:1px solid transparent;border-radius:5px;
+  font:600 13px system-ui;padding:6px 9px
+}
+.ink-group-options button:is(:hover,:focus-visible){background:#405063}
+.ink-group-options button[aria-pressed=true]{background:#176858;border-color:#5cbb9f}
+.ink-group-options svg{flex:none;width:18px;height:18px}

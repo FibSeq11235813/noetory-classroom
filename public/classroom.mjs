@@ -2,7 +2,7 @@ import {createAdaptiveFraming} from "./adaptive-frame.mjs";
 import {mountParticipation} from "./participation.mjs";
 import {createLiveViewport} from "./live-viewport.mjs";
 import {capturePresentationTools,watchPresentationTools} from "./presentation-tools.mjs?sync=81";
-import {TOOL_CATALOG,WIDGET_TOOLS,defaultToolPolicy} from "./tool-policy.mjs";
+import {TOOL_CATALOG,defaultToolPolicy,defaultStudentToolPolicy,studentToolPolicy} from "./tool-policy.mjs";
 import {savedPageCount,clearPDFAnnotations,choosePDFMemory} from "./pdf-memory.mjs";
 import {createClassTimer} from "./class-timer.mjs";
 import {icon,iconButton} from "./ui-icons.mjs";
@@ -10,7 +10,7 @@ import {frameForPage,preferredSlideFrame,standardSlideFrame} from "./presentatio
 import {createGraph} from "./graph.mjs";
 import {createWhiteboard,loadPDF,bytesToBase64} from "./whiteboard.mjs?sync=83";
 import {paintMark,loadMarkImages} from "./marks.mjs";
-let sessionTools=defaultToolPolicy();
+let sessionTools=defaultStudentToolPolicy();
 const $=id=>document.getElementById(id);
 const state={room:null,role:null,token:null,name:"",participant:null,pdf:null,page:1,render:0,
   current:null,slides:[],boardVersion:0,sessionVersion:0,workDirty:false,workRevision:0};
@@ -323,7 +323,7 @@ const teacherBoard=createWhiteboard($("teacherBoard"),{teacher:true,classTimer:t
 },onCropChange:(crop,height)=>{
   if(fileKey)store.set("paperdesk.teacher.frame."+fileKey,{crop,height});
   if(!followClean&&currentTeacherKey===presentedKey){lockedCrop=crop;scheduleInkPresentation();}
-},onFrameDefaults:openFrameDefaults,onManualFrame:()=>{updateFollowMode(false,{manual:true});if(currentTeacherKey===presentedKey&&presentationState){lockedCrop=presentationState.crop;teacherBoard.setManualFrame(lockedCrop);adaptiveFraming.reset(lockedCrop,teacherBoard.getDisplayMarks());}},onViewportChange:scheduleViewportPresentation,onPreview:()=>{if(currentTeacherKey===presentedKey)scheduleInkPresentation();if(teacherBoard.getToolOverlay())scheduleToolPresentation();}});
+},onFrameDefaults:openFrameDefaults,onManualFrame:()=>{updateFollowMode(false,{manual:true});if(currentTeacherKey===presentedKey&&presentationState){lockedCrop=presentationState.crop;teacherBoard.setManualFrame(lockedCrop);adaptiveFraming.reset(lockedCrop,teacherBoard.getDisplayMarks());}},onViewportChange:scheduleViewportPresentation,onPreview:()=>{if(currentTeacherKey===presentedKey){scheduleInkPresentation();scheduleToolPresentation();}}});
 const studentBoard=createWhiteboard($("studentBoard"),{classTimer:true,onChange:(marks,view)=>{
   if(state.current===null)return;
   const saved=store.set(workKey(),{version:3,marks});
@@ -352,11 +352,12 @@ for(const [key,title] of Object.entries(TOOL_CATALOG)){
   input.onchange=()=>saveClassTools({...sessionTools,[key]:input.checked});
 }
 for(const b of permissionsPanel.querySelectorAll("[data-mode]"))b.onclick=()=>{
- const tools=Object.fromEntries(Object.keys(TOOL_CATALOG).map(key=>[key,b.dataset.mode==="all"||b.dataset.mode==="drawing"&&key!=="graph"&&!WIDGET_TOOLS.includes(key)]));
+ const tools=b.dataset.mode==="drawing"?defaultStudentToolPolicy():defaultToolPolicy();
+ if(b.dataset.mode==="none")for(const key of Object.keys(tools))tools[key]=false;
  void saveClassTools(tools);
 };
 function applyClassTools(tools){
- const next={...defaultToolPolicy(),...tools};sessionTools=next;
+ const next=studentToolPolicy(tools);sessionTools=next;
  if(!savingPolicy)for(const [key,input] of policyInputs)input.checked=next[key];
  if(state.role==="student"){
   studentBoard.setToolPolicy(next);$("studentGraphTab").hidden=!next.graph;
