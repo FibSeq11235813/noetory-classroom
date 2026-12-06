@@ -1,3 +1,4 @@
+import {installNumericWheel} from "./numeric-wheel.mjs";
 import {createAdaptiveFraming} from "./adaptive-frame.mjs";
 import {mountParticipation} from "./participation.mjs";
 import {createLiveViewport} from "./live-viewport.mjs";
@@ -7,11 +8,12 @@ import {savedPageCount,clearPDFAnnotations,choosePDFMemory} from "./pdf-memory.m
 import {createClassTimer} from "./class-timer.mjs";
 import {icon,iconButton} from "./ui-icons.mjs";
 import {frameForPage,preferredSlideFrame,standardSlideFrame} from "./presentation-frame.mjs?sync=84";
-import {createGraph} from "./graph.mjs";
-import {createWhiteboard,loadPDF,bytesToBase64} from "./whiteboard.mjs?sync=89";
+import {createGraph} from "./graph.mjs?sync=8101";
+import {createWhiteboard,loadPDF,bytesToBase64} from "./whiteboard.mjs?sync=8101";
 import {paintMark,loadMarkImages} from "./marks.mjs";
 let sessionTools=defaultStudentToolPolicy();
 const $=id=>document.getElementById(id);
+installNumericWheel(document);
 const state={room:null,role:null,token:null,name:"",participant:null,pdf:null,page:1,render:0,
   current:null,slides:[],boardVersion:0,sessionVersion:0,workDirty:false,workRevision:0};
 
@@ -408,7 +410,7 @@ const studentBoard=createWhiteboard($("studentBoard"),{classTimer:true,onChange:
   if(state.current===null)return;
   const saved=store.set(workKey(),{version:3,marks});
   store.set(workKey()+".view",view);
-  workStatus(saved?"Saved on this browser.":"Browser storage is unavailable. Keep this page open to preserve your work.");
+  workStatus(saved?"":"Browser storage is unavailable. Keep this page open to preserve your work.");
   markStudentWorkDirty(120);
 },onPreview:previewStudentWork});
 const presentationGuide=()=>currentTeacherKey===presentedKey?teacherBoard.getToolOverlay():null;
@@ -668,7 +670,7 @@ async function join(code,name){
   await ensureParticipant(code,name);
   const savedBookmarks=store.get(studentBookmarksKey(),[]);
   studentBookmarks=new Set(Array.isArray(savedBookmarks)?savedBookmarks:[]);
-  resetStudentSlideFilters();
+  setStudentSlidesOpen(false);
   history.replaceState(null,"",joinAddress(code));
   store.set("paperdesk.classroom.name",name);
   store.set("paperdesk.classroom.joined."+code,name);
@@ -1174,77 +1176,6 @@ const studentSlideList=$("studentSlides");
 function downloadNamePart(value){
   return value.normalize("NFC").replace(/[^\p{L}\p{M}\p{N}]+/gu,"-").replace(/^-|-$/g,"").slice(0,60).replace(/-$/,"");
 }
-const localNoteDrafts=new Map();
-let activeStudentNote=null;
-const studentNoteKey=id=>`${workKey(id)}.notes.${state.participant.id}`;
-function readStudentNote(key){
-  const saved=localNoteDrafts.get(key)??store.get(key,"");
-  return typeof saved==="string"?saved:"";
-}
-$("openStudentNotes").onclick=()=>{
-  if(!state.room||!state.participant||state.current===null||studentLoadingSlide!==null)return;
-  activeStudentNote=studentNoteKey(state.current);
-  $("studentNotesTitle").textContent=`My notes · ${$("workTitle").textContent}`;
-  $("studentNotes").value=readStudentNote(activeStudentNote);
-  const slide=state.slides.find(item=>item.id===state.current);
-  const slideDownload=$("downloadCurrentSlideNotes");
-  slideDownload.disabled=!slide;
-  slideDownload.onclick=()=>{if(slide&&activeStudentNote)downloadStudentNotes([slide],slide);};
-  $("studentNotesStatus").textContent=localNoteDrafts.has(activeStudentNote)?"Kept in this tab only.":"";
-  $("studentNotesDialog").showModal();
-};
-$("studentNotes").oninput=event=>{
-  if(!activeStudentNote)return;
-  const value=event.currentTarget.value;
-  const saved=store.set(activeStudentNote,value);
-  if(saved)localNoteDrafts.delete(activeStudentNote);
-  else localNoteDrafts.set(activeStudentNote,value);
-  const status=saved?"Saved in this browser.":"Storage unavailable. Kept in this tab only.";
-  if($("studentNotesStatus").textContent!==status)$("studentNotesStatus").textContent=status;
-};
-$("studentNotesDialog").onclose=()=>{activeStudentNote=null;syncSlideSelection();};
-$("downloadStudentNotes").onclick=()=>downloadStudentNotes(state.slides);
-function downloadStudentNotes(slides,onlySlide){
-  if(!state.room||!state.participant)return;
-  const entries=slides.flatMap(slide=>{
-    const note=readStudentNote(studentNoteKey(slide.id)).trim();
-    return note?[`${slide.label}\n${note}`]:[];
-  });
-  if(!entries.length){
-    $("studentNotesStatus").textContent="Add a note before downloading.";
-    return;
-  }
-  const title=$("studentTitle").textContent;
-  const text=[title,...entries].join("\n\n")+"\n";
-  const url=URL.createObjectURL(new Blob([text],{type:"text/plain;charset=utf-8"}));
-  const link=document.createElement("a");
-  const className=downloadNamePart(title)||"class";
-  const slideName=onlySlide?downloadNamePart(onlySlide.label)||"slide":"";
-  link.href=url;
-  link.download=["paperdesk",className,slideName,"notes.txt"].filter(Boolean).join("-");
-  document.body.append(link);link.click();link.remove();
-  setTimeout(()=>URL.revokeObjectURL(url),60000);
-}
-const studentBookmarkFilter=$("studentBookmarkFilter");
-studentBookmarkFilter.onchange=syncSlideSelection;
-const studentNotesFilter=$("studentNotesFilter");
-studentNotesFilter.onchange=syncSlideSelection;
-const studentFeedbackFilter=$("studentFeedbackFilter");
-studentFeedbackFilter.onchange=syncSlideSelection;
-const studentSlideSearch=$("studentSlideSearch");
-studentSlideSearch.oninput=syncSlideSelection;
-const clearStudentSlideFilters=$("clearStudentSlideFilters");
-function resetStudentSlideFilters(){
-  studentSlideSearch.value="";
-  studentBookmarkFilter.checked=false;
-  studentNotesFilter.checked=false;
-  studentFeedbackFilter.checked=false;
-}
-clearStudentSlideFilters.onclick=()=>{
-  resetStudentSlideFilters();
-  syncSlideSelection();
-  studentSlideSearch.focus({preventScroll:true});
-};
 let studentBookmarks=new Set();
 const studentBookmarksKey=()=>`paperdesk.classroom.bookmarks.${state.room}.${state.participant?.id}`;
 const bookmarkSlideButton=$("bookmarkStudentSlide");
@@ -1303,41 +1234,18 @@ function paintSlideList(){
 }
 function syncSlideSelection(){
   bookmarkSlideButton.setAttribute("aria-pressed",String(studentBookmarks.has(String(state.current))));
-  $("studentBookmarkFilterLabel").hidden=state.slides.length===0;
-  studentSlideSearch.hidden=$("studentNotesFilterLabel").hidden=$("studentFeedbackFilterLabel").hidden=state.slides.length===0;
-  const query=studentSlideSearch.value.trim().toLowerCase();
-  const bookmarkedOnly=studentBookmarkFilter.checked;
-  const notesOnly=studentNotesFilter.checked&&!!state.participant;
-  const feedbackOnly=studentFeedbackFilter.checked;
   const slidesWithFeedback=new Set(latestStudentFeedback.map(item=>String(item.slide)));
-  let visibleCount=0;
-  for(const link of $("studentSlides").querySelectorAll("button")){
+  for(const link of studentSlideList.querySelectorAll("button")){
     link.setAttribute("aria-pressed",String(link.dataset.slideId===String(state.current)));
     const bookmarked=studentBookmarks.has(link.dataset.slideId);
-    const hasNotes=!!state.participant&&!!readStudentNote(studentNoteKey(link.dataset.slideId)).trim();
     const hasFeedback=slidesWithFeedback.has(link.dataset.slideId);
-    link.parentElement.hidden=(notesOnly&&!hasNotes)||(bookmarkedOnly&&!bookmarked)||
-      (feedbackOnly&&!hasFeedback)||!link.textContent.toLowerCase().includes(query);
-    if(!link.parentElement.hidden)visibleCount++;
     link.toggleAttribute("data-bookmarked",bookmarked);
     link.toggleAttribute("data-has-feedback",hasFeedback);
-    link.toggleAttribute("data-has-notes",hasNotes);
-    if(bookmarked||hasFeedback||hasNotes){
-      const label=[link.textContent,bookmarked?"bookmarked":"",hasNotes?"personal notes available":"",hasFeedback?"teacher feedback available":""].filter(Boolean).join(", ");
-      if(link.getAttribute("aria-label")!==label)link.setAttribute("aria-label",label);
+    if(bookmarked||hasFeedback){
+      link.setAttribute("aria-label",[link.textContent,bookmarked?"bookmarked":"",
+        hasFeedback?"teacher feedback available":""].filter(Boolean).join(", "));
     }else link.removeAttribute("aria-label");
   }
-  const empty=$("studentBookmarksEmpty");
-  const activeFilters=[query,bookmarkedOnly,notesOnly,feedbackOnly].filter(Boolean).length;
-  clearStudentSlideFilters.hidden=state.slides.length===0||activeFilters===0;
-  empty.hidden=activeFilters===0||visibleCount>0;
-  let message="No matching slides.";
-  if(activeFilters===1){
-    if(bookmarkedOnly)message="No bookmarked slides yet.";
-    if(notesOnly)message="No slides with notes yet.";
-    if(feedbackOnly)message="No slides with teacher feedback yet.";
-  }
-  if(empty.textContent!==message)empty.textContent=message;
 }
 function updateLatest(){
   const latest=state.slides.at(-1);
@@ -1421,7 +1329,7 @@ async function loadSlide(slide){
     await studentBoard.setSource(source,initial,settings);
     if(!currentRequest()){await nextDoc?.destroy();return;}
     markStudentWorkDirty(80);
-    workStatus(source.compatibilityPreview?"Preview only — native PDF failed: "+source.pdfError+". Please share this message with your teacher.":"Your work is saved in this browser as you draw.");
+    workStatus(source.compatibilityPreview?"Preview only — native PDF failed: "+source.pdfError+". Please share this message with your teacher.":"");
     const old=studentDocument;studentDocument=nextDoc;
     if(old){
       const destroy=()=>old.destroy().catch(()=>{});
@@ -1515,4 +1423,4 @@ $("revealGraph").onclick=async()=>{
 };
 
 const presentGraphButton=button("Present graph on clean screen",()=>{presentedKey="graph";lockedGraphCamera=graphCamera();scheduleGraphPresentation();});
-$("teacherGraphPanel").append(presentGraphButton,button("Open clean screen",()=>{$("openPresentation").click();if(!followClean&&!presentationState){presentedKey="graph";lockedGraphCamera=graphCamera();scheduleGraphPresentation();}}));
+$("teacherGraphPanel").querySelector(".graph-reveal-controls").append(presentGraphButton,button("Open clean screen",()=>{$("openPresentation").click();if(!followClean&&!presentationState){presentedKey="graph";lockedGraphCamera=graphCamera();scheduleGraphPresentation();}}));

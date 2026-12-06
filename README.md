@@ -1,6 +1,6 @@
-# Paperdesk Classroom 0.8.10
+# Paperdesk Classroom 0.8.11
 
-See [RELEASE-0.8.10.md](RELEASE-0.8.10.md) for graph intersections, vertical lines, and workspace snips.
+See [RELEASE-0.8.11.md](RELEASE-0.8.11.md) for wheel-adjustable settings, a compact student desk, and a graph layout that keeps controls in view.
 
 See [RELEASE-0.8.8.md](RELEASE-0.8.8.md) for the smaller default coordinate plane.
 

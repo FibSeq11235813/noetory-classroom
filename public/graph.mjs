@@ -5,12 +5,12 @@ const defaultState=()=>({rows:[{expression:"y=x^2",color:colors[0],visible:true}
 const clone=value=>JSON.parse(JSON.stringify(value));
 export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
   root.innerHTML=`
-    <div class="graph-layout"><div class="graph-controls">
-      <h3>Equations</h3><p class="graph-help">Enter y=f(x), x=4, or a linear equation like 3x+4y=3. Use ^ for powers, pi, sqrt(x), sin(x), or parameters like a*x^2+b. Trig uses radians.</p>
+    <div class="graph-layout"><details class="graph-controls" open>
+      <summary>Equations</summary><div class="graph-settings"><p class="graph-help">Enter y=f(x), x=4, or a linear equation like 3x+4y=3. Use ^ for powers, pi, sqrt(x), sin(x), or parameters like a*x^2+b. Trig uses radians.</p>
       <div class="equations"></div><button class="add-function">+ Add equation</button>
-      <div class="parameters"></div><p class="graph-help">Drag to pan. Scroll or pinch to zoom.</p>
-    </div><div><div class="actions graph-navigation"><button class="graph-out" aria-label="Zoom graph out">−</button><button class="graph-in" aria-label="Zoom graph in">+</button><button class="graph-reset">Reset axes</button><output class="graph-readout" aria-live="off"></output></div>
-    <canvas class="graph-canvas" width="1000" height="700" aria-label="Cartesian plane"></canvas></div></div>`;
+      <div class="parameters"></div><p class="graph-help">Drag to pan. Scroll or pinch to zoom.</p></div>
+    </details><div class="graph-plot"><div class="actions graph-navigation"><button class="graph-out" aria-label="Zoom graph out">−</button><button class="graph-in" aria-label="Zoom graph in">+</button><button class="graph-reset">Reset axes</button><output class="graph-readout" aria-live="off"></output></div>
+    <div class="graph-stage"><canvas class="graph-canvas" width="1000" height="700" aria-label="Cartesian plane"></canvas></div></div></div>`;
   const find=selector=>root.querySelector(selector);
   const canvas=find("canvas"),ctx=canvas.getContext("2d");
   let data=defaultState(), compiled=[],drag=null,hover=null,frame;
@@ -160,7 +160,13 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
   const at=event=>{
     const rect=canvas.getBoundingClientRect();return [(event.clientX-rect.left)*1000/rect.width,(event.clientY-rect.top)*700/rect.height];
   };
-  canvas.onwheel=event=>{event.preventDefault();zoom(Math.exp(-event.deltaY*0.0015),...at(event));emit();};
+  canvas.addEventListener("wheel",event=>{
+    event.preventDefault();
+    const pixels=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?canvas.clientHeight:1);
+    if(!pixels)return;
+    zoom(Math.exp(Math.max(-2,Math.min(2,-pixels*0.0015))),...at(event));
+    emit();
+  },{passive:false});
   canvas.onpointerdown=event=>{
     if(event.button!==0)return;
     setHover(null);event.preventDefault();pointers.set(event.pointerId,at(event));canvas.setPointerCapture(event.pointerId);drag=null;

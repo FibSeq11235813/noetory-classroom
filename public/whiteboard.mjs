@@ -75,10 +75,10 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
         <button class="frame-toggle" aria-pressed="false" ${teacher?"":"hidden"}>Adjust clean-screen frame</button><button class="frame-standard" ${teacher?"":"hidden"}>Default frame settings</button><button class="frame-reset" ${teacher?"":"hidden"}>Full page on clean screen</button>
       </div>
       <div class="plane-tools actions" hidden>
-        <label title="Distance between ticks on the horizontal axis">X spacing <input data-plane="xSpacing" type="number" min=".001" step="any" max="10000"></label>
-        <label title="Distance between ticks on the vertical axis">Y spacing <input data-plane="ySpacing" type="number" min=".001" step="any" max="10000"></label>
-        <label title="Value represented by each horizontal tick">X interval <input data-plane="xStep" type="number" min=".001" max="10000" step="any"></label>
-        <label title="Value represented by each vertical tick">Y interval <input data-plane="yStep" type="number" min=".001" max="10000" step="any"></label>
+        <label title="Distance between ticks on the horizontal axis">X spacing <input data-plane="xSpacing" type="number" min=".001" step="1" max="10000"></label>
+        <label title="Distance between ticks on the vertical axis">Y spacing <input data-plane="ySpacing" type="number" min=".001" step="1" max="10000"></label>
+        <label title="Value represented by each horizontal tick">X interval <input data-plane="xStep" type="number" min=".001" max="10000" step="1"></label>
+        <label title="Value represented by each vertical tick">Y interval <input data-plane="yStep" type="number" min=".001" max="10000" step="1"></label>
         <label>Snap interval <select data-plane="snapDivisions"><option value="1">Full</option><option value="2">Half</option><option value="4">Quarter</option></select></label>
         <label><input data-plane="grid" type="checkbox">Grid</label>
         <label><input data-plane="labels" type="checkbox">Labels</label>
@@ -165,7 +165,10 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
       const key=field.dataset.plane,value=values[key]??planeDefaults[key];
       if(field.type==="checkbox")field.checked=value;
       else if(key==="snapDivisions")field.value=String(value);
-      else field.value=Number(value.toPrecision(8));
+      else{
+        field.step=String(1/(values.snapDivisions??planeDefaults.snapDivisions));
+        field.value=Number(value.toPrecision(8));
+      }
     }
   }
   for(const field of planeFields)field.onchange=()=>{
@@ -699,15 +702,6 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
   window.addEventListener("pointermove",event=>{if(inputMode!=="mouse")trackEraser(event);},true);
   window.addEventListener("blur",()=>{eraserAt=null;positionEraser();});
   find(".ink-width").addEventListener("input",positionEraser);
-  const widthField=find(".ink-width");
-  widthField.addEventListener("wheel",event=>{
-    if(document.activeElement!==widthField||event.ctrlKey||event.metaKey||!event.deltaY)return;
-    event.preventDefault();event.stopPropagation();
-    const current=Number(widthField.value)||.5;
-    widthField.value=clamp(Math.round(current*10)+(event.deltaY<0?1:-1),1,600)/10;
-    widthField.dispatchEvent(new Event("input",{bubbles:true}));
-    widthField.dispatchEvent(new Event("change",{bubbles:true}));
-  },{passive:false});
   function erase(at){
     const active=gesture;
     const next=eraseSweep(marks,active.lastErase||at,at,Math.max(.05,Number(find(".ink-width").value)/2));

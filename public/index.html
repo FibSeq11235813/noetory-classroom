@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Paperdesk Classroom</title><link rel="stylesheet" href="/classroom.css?sync=89"><script src="/vendor/pdf-lib.min.js"></script><script type="module" src="/classroom.mjs?sync=89"></script></head>
+<title>Paperdesk Classroom</title><link rel="stylesheet" href="/classroom.css?sync=8101"><script src="/vendor/pdf-lib.min.js"></script><script type="module" src="/classroom.mjs?sync=8101"></script></head>
 <body>
 <header><a class="brand" href="/">Paperdesk<span> Classroom</span></a><span id="connection" role="status"></span></header>
 <main>
@@ -35,7 +35,7 @@
       </div>
       <div id="teacherSlidePanel"><div id="teacherBoard"></div>
       </div>
-      <div id="teacherGraphPanel" hidden><h2>Graph desk</h2><div id="teacherGraph"></div><div class="actions graph-reveal-controls"><label>Slide title (optional) <input id="graphSlideTitle" maxlength="90"></label><button id="revealGraph" class="primary">Reveal graph to class</button></div></div>
+      <div id="teacherGraphPanel" hidden><div id="teacherGraph"></div><div class="actions graph-reveal-controls"><label>Slide title (optional) <input id="graphSlideTitle" maxlength="90"></label><button id="revealGraph" class="primary">Reveal graph to class</button></div></div>
     </section>
     <aside class="sidebar" id="classPanel" hidden>
       <section class="panel"><h2>Class controls</h2><label class="student-link-label">Student join link<input id="joinLink" aria-label="Student join link" readonly></label><p>Follow view mirrors your current teaching canvas on the clean screen. Turn it off to keep the projected page fixed while you work privately. Enable Expand ink to grow the projected region for new annotations; turn both off to lock the view. Reveal gives students their own copy.</p><button id="example">Open example deck</button></section>
@@ -60,41 +60,24 @@
   </div>
 </section>
 <section id="student" hidden>
-  <div class="heading"><div><p class="eyebrow">Student desk</p><h1 id="studentTitle"></h1></div><div class="actions student-header-actions"><button id="studentSlidesToggle" type="button" aria-expanded="true" aria-controls="studentSlidesPanel" hidden>Hide slides</button><button id="studentFeedback" aria-haspopup="dialog">Teacher feedback</button><button id="leave">Leave class</button></div></div>
-  <div class="student-layout">
-    <aside class="panel" id="studentSlidesPanel"><h2>Slides</h2><p id="waiting">Your teacher hasn’t revealed a slide yet.</p>
-      <div id="studentSlideNavigation" class="student-slide-navigation" role="group" aria-label="Browse slides" hidden>
-        <button id="studentPreviousSlide" type="button" aria-label="Previous slide" title="Previous slide">‹</button>
-        <select id="studentSlideJump" aria-label="Jump to a revealed slide"></select>
-        <button id="studentNextSlide" type="button" aria-label="Next slide" title="Next slide">›</button>
-      </div>
+  <div class="heading"><div><p class="eyebrow">Student desk</p><h1 id="studentTitle"></h1></div><div class="actions student-header-actions"><button id="studentSlidesToggle" type="button" aria-expanded="false" aria-controls="studentSlidesPanel">Show slides</button><button id="studentFeedback" aria-haspopup="dialog">Teacher feedback</button><button id="leave">Leave class</button></div></div>
+  <p id="waiting" role="status">Your teacher hasn’t revealed a slide yet.</p>
+  <div class="student-layout" data-slides-hidden>
+    <aside class="panel" id="studentSlidesPanel" hidden><h2>Slides</h2>
       <p id="slideLoadStatus" role="status"></p><button id="retrySlide" type="button" hidden>Retry slide</button>
-      <input id="studentSlideSearch" type="search" placeholder="Find slides" aria-label="Find slides by title" aria-controls="studentSlides" hidden>
-      <label id="studentBookmarkFilterLabel" hidden><input id="studentBookmarkFilter" type="checkbox"> Bookmarked only</label>
-      <label id="studentNotesFilterLabel" hidden><input id="studentNotesFilter" type="checkbox"> With my notes</label>
-      <label id="studentFeedbackFilterLabel" hidden><input id="studentFeedbackFilter" type="checkbox"> With feedback</label>
-      <button id="clearStudentSlideFilters" type="button" hidden>Clear filters</button>
-      <p id="studentBookmarksEmpty" role="status" hidden>No bookmarked slides yet.</p>
       <ol id="studentSlides"></ol>
     </aside>
     <section class="panel work" id="work" hidden>
-      <div class="heading compact"><h2 id="workTitle"></h2><div class="actions"><button id="bookmarkStudentSlide" type="button" aria-pressed="false">Bookmark slide</button><button id="openStudentNotes" type="button" aria-haspopup="dialog">My notes</button><button id="latest" hidden>Go to new slide</button></div></div>
-      <p id="workStatus" role="status">Your work is saved in this browser as you draw.</p><div class="actions view-tabs"><button id="studentSlideTab" aria-pressed="true">Slide &amp; ink</button><button id="studentGraphTab" aria-pressed="false">Graph</button><button id="share" class="primary">Share with teacher</button><button id="downloadStudentWork" type="button">Download my work</button></div><div id="studentGraphPanel" hidden><div id="studentGraph"></div><p>Changes are saved on this browser for this slide.</p></div><div id="studentSlidePanel"><div id="studentBoard"></div></div>
+      <div class="actions view-tabs"><h2 id="workTitle"></h2><div id="studentSlideNavigation" class="student-slide-navigation" role="group" aria-label="Browse slides" hidden>
+        <button id="studentPreviousSlide" type="button" aria-label="Previous slide" title="Previous slide">‹</button>
+        <select id="studentSlideJump" aria-label="Jump to a revealed slide"></select>
+        <button id="studentNextSlide" type="button" aria-label="Next slide" title="Next slide">›</button>
+      </div><button id="bookmarkStudentSlide" type="button" aria-pressed="false">Bookmark slide</button><button id="latest" hidden>Go to new slide</button><button id="studentSlideTab" aria-pressed="true">Slide &amp; ink</button><button id="studentGraphTab" aria-pressed="false">Graph</button><button id="share" class="primary">Share with teacher</button><button id="downloadStudentWork" type="button">Download my work</button></div><p id="workStatus" role="status"></p><div id="studentGraphPanel" hidden><div id="studentGraph"></div></div><div id="studentSlidePanel"><div id="studentBoard"></div></div>
     </section>
   </div>
 </section>
 <p id="notice" role="status"></p>
 </main>
-<dialog id="studentNotesDialog" aria-labelledby="studentNotesTitle">
-  <div class="submission-heading"><h2 id="studentNotesTitle">My notes</h2><form method="dialog"><button>Close</button></form></div>
-  <div class="student-notes-body">
-    <p id="studentNotesHelp">These notes stay in this browser.</p>
-    <label for="studentNotes">Notes for this slide</label>
-    <textarea id="studentNotes" rows="7" maxlength="2000" aria-describedby="studentNotesHelp" autofocus></textarea>
-    <div class="actions"><button id="downloadCurrentSlideNotes" type="button">Download this note</button><button id="downloadStudentNotes" type="button">Download class notes</button></div>
-    <p id="studentNotesStatus" role="status"></p>
-  </div>
-</dialog>
 <dialog id="frameDefaultsDialog" class="frame-defaults-dialog"><div class="submission-heading"><h2>Default clean-screen frame</h2><form method="dialog"><button>Close</button></form></div><div class="frame-defaults-body"><p>Adjust the dotted clean-screen frame, then save it as your default. When Follow view is on, saving uses the visible teaching area instead.</p><p>New PDFs start with this default. Existing PDFs retain their own saved frame until you apply the default to them. Defaults are saved in this browser.</p><p id="frameDefaultSummary" role="status"></p><div class="actions"><button id="saveFrameDefault" class="primary">Save current frame as default</button><button id="applyFrameDefault">Apply default to this PDF</button></div></div></dialog>
 <dialog id="viewer"><div class="submission-heading"><h2 id="submissionTitle"></h2><form method="dialog"><button aria-label="Close preview">Close</button></form></div><div class="submission-controls"><button id="submissionOut" aria-label="Zoom shared work out">−</button><button id="submissionIn" aria-label="Zoom shared work in">+</button><button id="submissionFit">Fit page</button><button id="nextSubmission" type="button" aria-disabled="true">Next submission</button><button id="submissionSnip">Snip to my workspace</button><span id="submissionStatus" role="status"></span></div><div class="feedback-editor"><label>Feedback <select id="feedbackRating"><option value="">No rating</option><option value="up">Thumbs up</option><option value="down">Needs another look</option></select></label><label>Comment <input id="feedbackComment" maxlength="1000" placeholder="Private feedback for this student"></label><button id="saveFeedback" type="button">Send feedback</button><button id="discardFeedbackDraft" type="button" hidden>Discard draft</button><span id="feedbackStatus" role="status"></span></div><div id="submissionBoard"></div></dialog>
 <dialog id="liveViewer" class="live-viewer"><div class="submission-heading"><div><p class="eyebrow">Live whiteboard</p><h2 id="liveStudentTitle"></h2><p id="liveStudentMeta"></p></div><form method="dialog"><button aria-label="Close live student preview">Close</button></form></div><div class="submission-controls live-controls"><button id="liveOut" type="button" aria-label="Zoom live board out">−</button><output id="liveZoom" aria-label="Live board zoom">100%</output><button id="liveIn" type="button" aria-label="Zoom live board in">+</button><button id="liveFit" type="button">Fit page</button><button id="liveWidth" type="button">Fit width</button><button id="liveSnip" type="button" aria-pressed="false">Snip to workspace</button><span id="liveSnipHint" class="live-nav-hint" role="status">Scroll or drag to pan · Ctrl/⌘ + scroll or pinch to zoom</span></div><div id="liveViewport" tabindex="0" role="region" aria-label="Scrollable live whiteboard; plus and minus zoom, zero fits page"><canvas id="liveStudentCanvas" aria-label="Live student whiteboard preview"></canvas></div></dialog>

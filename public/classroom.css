@@ -4,7 +4,7 @@ h3{font-size:1rem;margin:.3rem 0}.view-tabs{margin-bottom:.8rem;border-bottom:1p
 #boardViewport{overflow:auto;height:min(72vh,900px);min-height:320px;background:#dce5ef;padding:16px;overscroll-behavior:contain;border-radius:8px}
 #board{max-width:none;margin:0;box-shadow:0 2px 12px #132b4529;width:100%;flex-shrink:0}
 #backdrop{max-width:none}#ink{max-width:none}#ink.pan-mode{cursor:grab}#ink.pan-mode:active{cursor:grabbing}
-.graph-layout{display:grid;grid-template-columns:minmax(210px,280px) minmax(0,1fr);gap:.7rem;margin:.8rem 0}.graph-controls{background:#f5f8fc;border:1px solid var(--line);border-radius:9px;padding:.7rem}
+.graph-layout{display:grid}.graph-controls{background:#f5f8fc;border:1px solid var(--line);border-radius:9px;padding:.7rem}
 .graph-help{font-size:.8rem!important}.equation{display:grid;grid-template-columns:18px 30px minmax(0,1fr) repeat(2,30px);gap:4px;margin:.8rem 0}.equation input[type=text]{width:100%;min-width:0;font-size:.9rem}.equation input[type=color]{width:30px;height:33px}.equation button{padding:.3rem 0}
 .equation-error{grid-column:1/-1;color:#a8293c;font-size:.76rem;margin:0!important;line-height:1.25}
 .parameter{display:grid;grid-template-columns:auto minmax(0,1fr) 4.5rem auto;gap:.45rem;align-items:center;margin-top:.7rem}
@@ -42,10 +42,6 @@ h3{font-size:1rem;margin:.3rem 0}.view-tabs{margin-bottom:.8rem;border-bottom:1p
 .graph-table-scroll thead th{background:#e4edf6;font-weight:750;max-width:18rem;white-space:normal;overflow-wrap:anywhere;border-top:3px solid var(--function-color,transparent)}
 .graph-table-scroll tbody tr:nth-child(even) > *{background:#f5f8fc}
 .graph-table-scroll tr > :first-child{position:sticky;left:0;border-right:1px solid var(--line)}
-:is(#teacherGraphPanel,#studentGraphPanel) .graph-layout:has(> .graph-controls:not([open])){grid-template-columns:minmax(0,1fr)}
-#teacherGraphPanel .graph-layout{grid-template-columns:1fr}#teacherGraphPanel .graph-controls{max-height:330px;overflow:auto}
-#studentGraphPanel .graph-layout{grid-template-columns:230px minmax(0,1fr)}
-@media(max-width:1000px){#studentGraphPanel .graph-layout{grid-template-columns:1fr}.graph-controls{max-height:310px;overflow:auto}}
 
 .board-tools{display:grid;gap:.5rem;padding:.8rem 0}.board-tools input[type=number]{width:65px}.board-tools select{padding:5px;border-radius:6px;font:inherit}.ink-swatches{display:flex;gap:5px}.ink-swatch{width:22px;height:22px;border-radius:50%;border:1px solid #7d8fa5;padding:0}
 .native-viewport{position:relative;overflow:auto;height:65vh;min-height:320px;background:#dbe5f0;padding:16px;overscroll-behavior:contain;touch-action:none;isolation:isolate;border:1px solid #c4d4e2;border-radius:8px}
@@ -123,11 +119,11 @@ body.workspace-active>main{max-width:none;width:100%;height:calc(100dvh - 40px);
 #teacherBoard .board-timer,#studentBoard .board-timer{position:absolute;z-index:12;top:50px;right:65px;max-width:calc(100% - 75px);box-shadow:0 6px 22px #14294133}
 #teacherBoard .input-check,#studentBoard .input-check{position:absolute;z-index:14;bottom:68px;right:64px;max-width:min(480px,calc(100% - 80px));margin:0;font-size:11px;background:#ffffffed;box-shadow:0 3px 12px #14294120}.input-check:not([open]){opacity:.7;padding:4px 7px}
 #classPanel{width:300px;flex:0 0 300px;overflow-y:auto;padding:12px;background:#f1f5f9;border-left:1px solid #c9d6e3;gap:12px;display:flex;flex-direction:column}#classPanel .panel{padding:12px;border-radius:9px}#classPanel h2{font-size:14px}#classPanel p{font-size:12px}#classPanel input{width:100%;font-size:11px;margin-bottom:10px}#classPanel button{font-size:12px}
-#teacherGraphPanel{overflow:auto;padding:14px}#teacherGraphPanel .graph-layout{grid-template-columns:260px minmax(0,1fr)}
+
 body.workspace-active #notice:not(:empty){position:fixed;left:16px;bottom:12px;z-index:30;max-width:calc(100vw - 32px);background:#fff4ed;border:1px solid #dcbba4;box-shadow:0 4px 16px #14294122;padding:10px 14px;border-radius:9px;margin:0}
 #student:not([hidden]){display:flex;flex-direction:column;flex:1;min-height:0}#student>.heading{margin:0;padding:8px 14px;background:white;flex-shrink:0}#student>.heading h1{font-size:17px}#student>.heading .eyebrow{display:none}
-#student .student-layout{flex:1;min-height:0;grid-template-columns:165px minmax(0,1fr);gap:0}#student .student-layout>aside{overflow:auto;border-radius:0;border:0;padding:12px}#student .work{display:flex;flex-direction:column;min-height:0;padding:0;border:0;border-radius:0}#student .heading.compact{padding:7px 12px;margin:0}#workStatus{font-size:10px;padding:0 12px}#student .view-tabs{margin:0;padding:5px 12px;flex-shrink:0}#studentSlidePanel:not([hidden]){display:flex;flex-direction:column;flex:1;min-height:0}#studentGraphPanel{overflow:auto;padding:12px}
-@media(max-width:850px){.lesson-heading .eyebrow{display:none}.teacher-topbar{gap:7px}.pdf-navigation{flex-wrap:wrap;gap:5px;padding:5px}.pdf-share-actions{flex-wrap:wrap;padding-left:5px}.page-jump-label>span{display:none}#pageJump{width:3.75rem;min-height:32px}#classPanel{position:absolute;right:0;top:0;bottom:0;z-index:20;box-shadow:-10px 0 30px #14294133}#teacherGraphPanel .graph-layout{grid-template-columns:1fr}}
+#student .student-layout{flex:1;min-height:0;grid-template-columns:165px minmax(0,1fr);gap:0}#student .student-layout>aside{overflow:auto;border-radius:0;border:0;padding:12px}#student .work{display:flex;flex-direction:column;min-height:0;padding:0;border:0;border-radius:0}#workStatus{font-size:10px;padding:0 12px}#student .view-tabs{margin:0;padding:5px 12px;flex-shrink:0}#studentSlidePanel:not([hidden]){display:flex;flex-direction:column;flex:1;min-height:0}
+@media(max-width:850px){.lesson-heading .eyebrow{display:none}.teacher-topbar{gap:7px}.pdf-navigation{flex-wrap:wrap;gap:5px;padding:5px}.pdf-share-actions{flex-wrap:wrap;padding-left:5px}.page-jump-label>span{display:none}#pageJump{width:3.75rem;min-height:32px}#classPanel{position:absolute;right:0;top:0;bottom:0;z-index:20;box-shadow:-10px 0 30px #14294133}}
 @media(max-width:600px){.lesson-heading h1{max-width:120px}.teacher-topbar{padding:6px}.class-code{gap:4px}.class-code code{font-size:15px;letter-spacing:1px}.pdf-upload>span:last-of-type{display:none}.page-navigation output{min-width:75px;font-size:10px}.pdf-navigation .icon-button{width:29px;min-width:29px;height:31px;padding:5px}.pdf-share-actions{gap:3px}.board-tools .ink-swatches{display:none}.board-footer{padding:4px;gap:4px}.board-footer .icon-button{width:27px;min-width:27px}#student .student-layout{grid-template-columns:100px minmax(0,1fr)}#student .student-layout>aside{padding:5px;font-size:11px}#teacherBoard .board-stage,#studentBoard .board-stage{grid-template-columns:minmax(0,1fr) 46px}}
 #teacherBoard .advanced-ink-content .input-check,#studentBoard .advanced-ink-content .input-check{position:static;max-width:none;width:100%;box-shadow:none;opacity:1;font-size:11px}
 #viewer{width:min(1240px,96vw);max-width:96vw;height:92dvh;max-height:96dvh;padding:0;overflow:hidden;border-radius:12px}
@@ -171,21 +167,9 @@ body.workspace-active #notice:empty{display:none}
 .selection-width{display:flex;align-items:center;gap:.3rem;font-size:.82em}
 .selection-width input{width:4.5rem;padding:.25rem .3rem}
 #studentSlides button[data-bookmarked]::before{content:"★";margin-inline-end:.3em}
-#studentSlides button:is([data-has-feedback],[data-has-notes])::after{display:inline-block;margin-inline-start:.35em;color:var(--accent);font-size:.8em;font-weight:600}
 #studentSlides button[data-has-feedback]::after{content:"Feedback"}
-#studentSlides button[data-has-notes]::after{content:"Notes"}
-#studentSlides button[data-has-feedback][data-has-notes]::after{content:"Notes · Feedback"}
 #bookmarkStudentSlide{font-size:.82rem}
-#openStudentNotes{font-size:.82rem}
-.student-notes-body{display:grid;gap:.5rem;padding:1rem;width:min(32rem,82vw)}
-.student-notes-body label{font-weight:650}
-.student-notes-body textarea{width:100%;resize:vertical;font:inherit;padding:.55rem;border:1px solid var(--line);border-radius:6px}
-#studentNotesStatus{font-size:.85rem}
-#studentNotesStatus:empty{margin:0}
-#revealedSlideSearch,#studentSlideSearch{width:100%;padding:.35rem;margin-top:.35rem;font-size:.9em}
-#studentFeedbackFilterLabel,#studentNotesFilterLabel,#studentBookmarkFilterLabel{display:flex;align-items:center;gap:.25rem;margin-top:.45rem;font-size:.85em}
-#studentFeedbackFilter,#studentNotesFilter,#studentBookmarkFilter{flex:none;margin:0}
-#clearStudentSlideFilters{margin-top:.45rem;padding:.25rem .4rem;font-size:.85em}
+#revealedSlideSearch{width:100%;padding:.35rem;margin-top:.35rem;font-size:.9em}
 #slideLoadStatus{font-size:.85em;overflow-wrap:anywhere}
 #slideLoadStatus:empty{margin:0}
 #slideLoadStatus[data-error]{color:#8f2424}
@@ -469,3 +453,35 @@ button.tree-card-title{cursor:grab;touch-action:none}
 #pdfSlideTitleOptions summary{cursor:pointer;padding:.35rem}
 #pdfSlideTitleOptions label{position:absolute;z-index:10;inset-inline-end:0;top:100%;display:grid;gap:.25rem;padding:.55rem;background:white;border:1px solid var(--line);border-radius:.4rem}
 #pdfSlideTitle{width:min(13rem,65vw)}
+
+/* Keep the graph toolbar and equation controls inside the workspace. */
+:is(#teacherGraphPanel,#studentGraphPanel):not([hidden]){
+  display:flex;flex-direction:column;flex:1 1 0;min-width:0;min-height:0;overflow:hidden;padding:6px 10px;
+}
+#teacherGraph,#studentGraph{display:flex;flex:1 1 0;min-width:0;min-height:0}
+.graph-layout{
+  width:100%;min-height:0;margin:0;gap:8px;grid-template-columns:minmax(200px,250px) minmax(0,1fr);
+  grid-template-rows:minmax(0,1fr);
+}
+.graph-layout:has(> .graph-controls:not([open])){grid-template-columns:max-content minmax(0,1fr)}
+.graph-controls{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;align-self:start;max-height:100%}
+.graph-plot{display:flex;flex-direction:column;min-width:0;min-height:0}
+.graph-navigation{flex-shrink:0}
+.graph-stage{container-type:size;display:grid;grid-template: minmax(0,1fr) / minmax(0,1fr);place-items:center;flex:1 1 0;min-height:0;overflow:hidden}
+.graph-stage .graph-canvas{display:block;width:min(100cqw,calc(100cqh * 10 / 7));aspect-ratio:10 / 7}
+.graph-reveal-controls{flex-shrink:0;flex-wrap:wrap}
+#student #waiting{padding:8px 12px;margin:0}
+#student .view-tabs{align-items:center;gap:5px}
+#student .view-tabs button{padding:4px 7px;font-size:12px}
+#workTitle{font-size:14px;margin:0;overflow-wrap:anywhere}
+#student .view-tabs:has(#studentSlideNavigation:not([hidden])) #workTitle{display:none}
+#workStatus{margin:0}
+#workStatus:empty{display:none}
+#student .student-slide-navigation{margin:0;flex:0 1 220px;min-width:120px}
+#student .student-slide-navigation select{width:0}
+@media(max-width:760px){
+  .graph-layout,.graph-layout:has(> .graph-controls:not([open])){
+    grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);
+  }
+  .graph-controls{max-height:min(180px,26dvh)}
+}
