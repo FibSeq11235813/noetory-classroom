@@ -1,3 +1,4 @@
+import {normalizePageGuides} from "./page-guides.mjs";
 import {installToolbarPopovers} from "./toolbar-popovers.mjs";
 import {installNumericWheel} from "./numeric-wheel.mjs";
 import {createAdaptiveFraming} from "./adaptive-frame.mjs";
@@ -10,7 +11,7 @@ import {createClassTimer} from "./class-timer.mjs";
 import {icon,iconButton} from "./ui-icons.mjs";
 import {frameForPage,preferredSlideFrame,standardSlideFrame} from "./presentation-frame.mjs?sync=84";
 import {createGraph} from "./graph.mjs?sync=814";
-import {createWhiteboard,loadPDF,bytesToBase64} from "./whiteboard.mjs?sync=814";
+import {createWhiteboard,loadPDF,bytesToBase64} from "./whiteboard.mjs?sync=816";
 import {paintMark,loadMarkImages,saveAnnotation} from "./marks.mjs";
 let sessionTools=defaultStudentToolPolicy();
 const $=id=>document.getElementById(id);
@@ -37,7 +38,8 @@ function setView(role,view){
   $(role+"SlidePanel").hidden=graph;
   if(role==="teacher"){$(graph?"pdfSlideTitleOptions":"teacherGraphOptions").hidePopover?.();$("teacherPdfNav").hidden=graph;$("teacherGraphActions").hidden=!graph;teacherView=graph?"Graph":"Slide";if(followClean)requestAnimationFrame(()=>followActiveCanvas());}
   $(role+"GraphTab").setAttribute("aria-pressed",String(graph));
-  $(role+"SlideTab").setAttribute("aria-pressed",String(!graph));
+  $(role+"SlideTab").setAttribute("aria-pressed",String(!graph&&(role!=="teacher"||!teacherBoardTitle)));
+  if(role==="teacher")$("teacherBoardTab").setAttribute("aria-pressed",String(!graph&&!!teacherBoardTitle));
   if(role==="student"){
     if(state.role==="student")noteStudentActivity("navigating");
     studentView=graph?"Graph":"Slide";
@@ -56,6 +58,10 @@ function setView(role,view){
 }
 for(const role of ["teacher","student"]){
   for(const view of ["Slide","Graph"])$(role+view+"Tab").onclick=()=>{
+    if(role==="teacher"&&view==="Slide"&&teacherBoardTitle){
+      if(parkedSlides)void activateTeacherDocument(parkedSlides);
+      return;
+    }
     setView(role,view);
     if(role==="student"&&state.current!==null&&studentView===view)store.set(workKey()+".tab",view);
   };
@@ -321,6 +327,12 @@ $("end").onclick=async()=>{
 
 
 let pdfBytes,fileKey,teacherBoardTitle="",currentTeacherKey=null,presentedKey=null,presentationState=null,presentationTimer,inkPresentationTimer;
+let parkedSlides=null,parkedBoard=null;
+const guideChoices=new Map();
+function savePageGuides(key,value){
+  guideChoices.set(key,value);
+  store.set("paperdesk.teacher.guides."+key,value);
+}
 let presentName,presentationChannel,presentationRoom,presentationWindow,cleanTimerState=null;
 function connectPresentation(room){
   if(presentationRoom===room)return;
@@ -538,7 +550,45 @@ function teacherPageLabel(page){
   if(!teacherBoardTitle)return "Page "+page;
   return state.pdf?.numPages>1?`${teacherBoardTitle} · Page ${page}`:teacherBoardTitle;
 }
-async function openPDF(file,{boardTitle=""}={}) {
+function parkTeacherDocument(){
+  if(!state.pdf)return;
+  const source=teacherBoard.getSource();
+  const view=source?.bytes===pdfBytes&&source.pageNumber===state.page?teacherBoard.capturePageView():undefined;
+  const entry={pdf:state.pdf,bytes:pdfBytes,key:fileKey,page:state.page,title:teacherBoardTitle,view};
+  if(entry.title)parkedBoard=entry;
+  else parkedSlides=entry;
+}
+async function activateTeacherDocument(entry){
+  if(state.pdf===entry.pdf){setView("teacher","Slide");return;}
+  parkTeacherDocument();
+  state.pdf=entry.pdf;state.page=entry.page;
+  pdfBytes=entry.bytes;fileKey=entry.key;teacherBoardTitle=entry.title;
+  teacherPageReady=false;
+  setView("teacher","Slide");
+  await renderPage(entry.view);
+}
+function updatePageGuides(value){
+  if(!teacherPageReady||!fileKey)return;
+  savePageGuides(fileKey,value);
+  $("pageGuides").value=value;
+  if(teacherBoardTitle)$("boardTemplate").value=value;
+  teacherBoard.setPageGuides(value);
+  if(presentationState&&presentedKey===currentTeacherKey){
+    presentationState.guides=value;
+    presentationChannel.postMessage({type:"guides",sourceKey:presentedKey,guides:value});
+  }
+}
+$("pageGuides").onchange=event=>updatePageGuides(event.currentTarget.value);
+$("boardTemplate").onchange=event=>{
+  if(teacherBoardTitle)updatePageGuides(event.currentTarget.value);
+  else if(parkedBoard)savePageGuides(parkedBoard.key,event.currentTarget.value);
+};
+$("teacherBoardTab").onclick=()=>{
+  if(teacherBoardTitle)setView("teacher","Slide");
+  else if(parkedBoard)void activateTeacherDocument(parkedBoard);
+  else $("boardTemplateForm").requestSubmit();
+};
+async function openPDF(file) {
   if(!file)return;
   if(file.size>80_000_000){notice("Choose a PDF under 80 MB.");return;}
   const version=++state.render;
@@ -560,48 +610,40 @@ async function openPDF(file,{boardTitle=""}={}) {
       if(choice==="cancel"){await pdf.destroy();if(state.pdf)await renderPage();else $("sourcePage").textContent="No PDF open";return;}
       if(choice==="fresh"){currentTeacherKey=null;clearPDFAnnotations(key);page=1;}
     }
-    const previous=state.pdf;
-    state.pdf=pdf;state.page=page;pdfBytes=bytes;fileKey=key;teacherBoardTitle=boardTitle;
-    await renderPage();
+    const previous=teacherBoardTitle?parkedSlides?.pdf:state.pdf;
+    await activateTeacherDocument({pdf,bytes,key,page,title:""});
+    parkedSlides=null;
     if(previous)void previous.destroy().catch(()=>{});
-  }catch(error){notice("Could not open that PDF. Try a readable, unprotected file.");console.error(error);}
+  }catch(error){
+    notice("Could not open that PDF. Try a readable, unprotected file.");console.error(error);
+    if(version===state.render&&state.pdf)await renderPage();
+  }
 }
 $("boardTemplateForm").onsubmit=async event=>{
   event.preventDefault();
   const trigger=$("openBlankBoard");
   if(trigger.disabled)return;
-  const templateControl=$("boardTemplate");
-  const template=templateControl.value;
-  const pageCount=Number($("boardTemplatePages").value);
-  const boardTitle=(templateControl.selectedOptions[0]?.textContent||"Blank")+" board";
+  const pageCount=Number($("boardTemplatePages").value),guides=$("boardTemplate").value;
   const session=state.sessionVersion,render=state.render;
   trigger.disabled=true;
   try{
-    const blank=await globalThis.PDFLib.PDFDocument.create();
-    blank.setTitle("Noetory Classroom "+template+" board");
-    blank.setSubject(crypto.randomUUID());
-    const width=960,height=540,margin=24,step=24;
-    const color=globalThis.PDFLib.rgb(.77,.82,.86);
-    const rowsTop=margin+Math.floor((height-2*margin)/step)*step;
-    for(let index=0;index<pageCount;index++){
-      const page=blank.addPage([width,height]);
-      if(template==="blank")continue;
-      const line=(x1,y1,x2,y2)=>page.drawLine({
-        start:{x:x1,y:y1},end:{x:x2,y:y2},color,thickness:.6
-      });
-      for(let y=margin;y<=rowsTop;y+=step)line(margin,y,width-margin,y);
-      if(template==="grid"){
-        for(let x=margin;x<=width-margin;x+=step)line(x,margin,x,rowsTop);
-      }
+    if(teacherBoardTitle)setView("teacher","Slide");
+    else if(parkedBoard)await activateTeacherDocument(parkedBoard);
+    else{
+      const blank=await globalThis.PDFLib.PDFDocument.create();
+      blank.setTitle("Noetory Classroom auxiliary board");blank.setSubject(crypto.randomUUID());
+      for(let index=0;index<pageCount;index++)blank.addPage([960,540]);
+      const bytes=(await blank.save()).buffer;
+      const pdf=await loadPDF(bytes);
+      if(session!==state.sessionVersion||render!==state.render){await pdf.destroy();return;}
+      const key="board-"+crypto.randomUUID();
+      savePageGuides(key,guides);
+      await activateTeacherDocument({pdf,bytes,key,page:1,title:"Auxiliary board"});
+      $("boardTemplatePages").disabled=true;
     }
-    const bytes=await blank.save();
-    if(session!==state.sessionVersion||render!==state.render)return;
-    setView("teacher","Slide");
     const menu=trigger.closest("details");
-    menu.open=false;
-    menu.querySelector("summary").focus({preventScroll:true});
-    await openPDF(new Blob([bytes],{type:"application/pdf"}),{boardTitle});
-  }catch(error){notice(error.message||"Could not create a blank board.");}
+    if(menu.open){menu.open=false;$("teacherBoardTab").focus({preventScroll:true});}
+  }catch(error){notice(error.message||"Could not open the auxiliary board.");}
   finally{trigger.disabled=false;}
 };
 $("pdf").onchange=event=>{
@@ -613,9 +655,9 @@ $("example").onclick=async()=>{
   try{const res=await fetch("/example.pdf");if(!res.ok)throw new Error("Example unavailable.");await openPDF(await res.blob());}
   catch(error){notice(error.message);}
 };
-async function renderPage(){
+async function renderPage(savedView){
   teacherPageReady=false;const version=++state.render;
-  for(const id of ["prev","next","reveal","presentPage","downloadPDF","downloadDeck"])$(id).disabled=true;
+  for(const id of ["prev","next","reveal","presentPage","downloadPDF","downloadDeck","pageGuides","teacherSlideTab","teacherBoardTab"])$(id).disabled=true;
   try{
     const page=await state.pdf.getPage(state.page);
     if(version!==state.render)return;
@@ -628,11 +670,15 @@ async function renderPage(){
     if(pdfFrame===null&&saved.crop){pdfFrame={crop:saved.crop,height};store.set(frameKey,pdfFrame);}
     const defaultCrop=preferredSlideFrame(store.get(framePreferenceKey),viewport.width,viewport.height);
     const crop=pdfFrame===null?defaultCrop:frameForPage(pdfFrame,height);
-    await teacherBoard.setSource({page,bytes:pdfBytes,pageNumber:state.page},saved.marks||[],{crop});
+    const guides=normalizePageGuides(guideChoices.get(fileKey)??store.get("paperdesk.teacher.guides."+fileKey));
+    await teacherBoard.setSource({page,bytes:pdfBytes,pageNumber:state.page},savedView?.marks??saved.marks??[],{...savedView,crop,guides});
     if(version!==state.render)return;
     store.set("paperdesk.teacher.lastPage."+fileKey,state.page);
     $("sourcePage").textContent=state.pdf.numPages>1?teacherPageLabel(state.page)+" / "+state.pdf.numPages:teacherPageLabel(state.page);
     $("boardTemplateTitle").textContent=teacherBoardTitle;
+    $("pageGuides").value=guides;
+    $("pageGuides").disabled=false;
+    if(teacherBoardTitle)$("boardTemplate").value=guides;
     $("pageTotal").textContent="of "+state.pdf.numPages;
     $("pageJump").disabled=false;$("pageJump").max=state.pdf.numPages;$("pageJump").value=state.page;
     $("prev").disabled=state.page<=1;$("next").disabled=state.page>=state.pdf.numPages;
@@ -641,6 +687,7 @@ async function renderPage(){
     teacherPageReady=true;if(followClean&&teacherView==="Slide")presentCurrentPage();
     // With follow off, browsing remains private until Present is clicked.
   }catch(error){if(version===state.render)notice("Could not render this page.");console.error(error);}
+  finally{if(version===state.render){$("teacherSlideTab").disabled=!!teacherBoardTitle&&!parkedSlides;$("teacherBoardTab").disabled=false;}}
 }
 const flyouts=[["classPanelToggle","classPanel"],["toolPanelToggle","toolPanel"],["sharedPanelToggle","sharedPanel"]];
 function closeFlyouts({restoreFocus=false}={}){

@@ -200,3 +200,9 @@ a.brand::before,.teacher-brand::before{
 @media(max-width:760px){
   .unified-teacher-header .teacher-brand{display:none}
 }
+
+.page-guides{
+  display:inline-flex;align-items:center;gap:.3rem;flex:none;
+  font-size:11px;white-space:nowrap;
+}
+.page-guides select{padding:.25rem .3rem}
