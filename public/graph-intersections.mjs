@@ -42,7 +42,7 @@ export function nearestGraphIntersection(equations,at,units,radius){
           if(Math.sign(value)===Math.sign(before))lo=mid;
           else hi=mid;
         }
-      }else if(k+1<xs.length&&Math.abs(after)<Math.abs(before)&&Math.abs(after)<Math.abs(differences[k+1])){
+      }else if(Math.abs(after)<Math.abs(before)&&Math.abs(after)<=Math.abs(differences[k+1])){
         // A touching intersection can be an isolated minimum without a sign change.
         hi=xs[k+1];
         for(let iteration=0;iteration<35;iteration++){

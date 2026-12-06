@@ -1,6 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {compileExpression} from "../public/expressions.mjs";
+import {graphTableCsv,sampleGraphTable} from "../public/graph-table.mjs";
 test("arithmetic precedence, powers, implicit multiplication, and parameters",()=>{
   for(const [input,x,want] of [["-x^2",3,-9],["2^-2",0,.25],["2^3^2",0,512],["2x+1",4,9],["(x+1)(x-1)",3,8],["y=a*x^2+b",2,13],["ax+b",2,7]]){
     assert.equal(compileExpression(input).evaluate(x,{a:3,b:1}),want,input);
@@ -40,4 +41,37 @@ test('hover finds crossings, tangencies and vertical intersections without marki
   assert.equal(near([curve(x=>1/(x-.03)),curve(()=>0)],{x:0,y:0},40,14),null);
   assert.equal(near([curve(x=>x),curve(x=>x)],{x:0,y:0},40,14),null);
   assert.equal(near([{x:4},{x:4}],{x:4,y:0},40,14),null);
+});
+
+test('finds a tangent intersection halfway between equally close samples',async()=>{
+  const {nearestGraphIntersection}=await import('../public/graph-intersections.mjs');
+  const tangentX=0.03125;
+  const result=nearestGraphIntersection(
+    [{evaluate:x=>(x-tangentX)**2},{evaluate:()=>0}],{x:0,y:0},16,12);
+  assert.ok(result);
+  assert.ok(Math.abs(result.x-tangentX)<1e-6);
+  assert.ok(Math.abs(result.y)<1e-12);
+});
+
+test('table samples each expression with the current parameters and preserves undefined values',()=>{
+  const quadratic=compileExpression("a*x^2");
+  const reciprocal=compileExpression("1/x");
+  const values=sampleGraphTable([x=>quadratic.evaluate(x,{a:3}),x=>reciprocal.evaluate(x)],-1,.5);
+  assert.equal(values.length,7);
+  assert.deepEqual(values.slice(0,4),[[-1,3,-1],[-.5,.75,-2],[0,0,Infinity],[.5,.75,2]]);
+});
+
+test('table rejects empty ranges, overflow, and steps too small for the starting coordinate',()=>{
+  for(const [start,step] of [[NaN,1],[0,0],[0,-1],[0,Infinity],[1e308,1e308],[1e16,.1]]){
+    assert.equal(sampleGraphTable([],start,step),null);
+  }
+});
+
+test('CSV exports parameter labels and full numeric values with blank cells for undefined results',()=>{
+  const functions=[{expression:"y=a*x+b",parameters:{a:2,b:-1}},{expression:"1/x"}];
+  assert.equal(
+    graphTableCsv(functions,[[0,-1,Infinity],[3,5,1/3]]),
+    'x,"f(x): y=a*x+b (a=2, b=-1)","f(x): 1/x"\r\n0,-1,\r\n3,5,0.3333333333333333\r\n'
+  );
+  assert.equal(graphTableCsv([{expression:'-x\n+"quoted"'}],[]),'x,"f(x): -x +""quoted"""\r\n');
 });

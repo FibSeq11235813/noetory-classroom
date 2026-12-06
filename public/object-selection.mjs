@@ -25,6 +25,20 @@ export function hitObject(mark,at,tolerance){
   return false;
 }
 export function moveObject(mark,dx,dy){return {...mark,points:mark.points.map(p=>({...p,x:p.x+dx,y:p.y+dy}))};}
+export function duplicateObjects(marks,dx,dy){
+  const newIds=new Map(marks.filter(mark=>mark.geometryId).map(mark=>[mark.geometryId,crypto.randomUUID()]));
+  return marks.map(mark=>{
+    const copy=moveObject(mark,dx,dy);
+    if(mark.geometryId)copy.geometryId=newIds.get(mark.geometryId);
+    if(mark.planeLine){
+      const planeId=newIds.get(mark.planeLine.planeId);
+      const pointIds=mark.planeLine.pointIds.map(id=>newIds.get(id));
+      if(planeId&&pointIds.every(Boolean))copy.planeLine={planeId,pointIds};
+      else delete copy.planeLine;
+    }
+    return copy;
+  });
+}
 export function insideBox(mark,a,b){
   const box=objectBounds(mark);return box.x>=Math.min(a.x,b.x)&&box.y>=Math.min(a.y,b.y)&&box.x+box.width<=Math.max(a.x,b.x)&&box.y+box.height<=Math.max(a.y,b.y);
 }

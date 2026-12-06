@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {planeDefaults,planeLineEnds,refreshPlaneLines,resizePlane,planeHandles} from '../public/coordinate-plane.mjs';
+import {planeCoordinates,planeDefaults,planeLineEnds,refreshPlaneLines,resizePlane,planeHandles} from '../public/coordinate-plane.mjs';
 import {moveObject,scaleObject} from '../public/object-selection.mjs';
 
 const plane={kind:'coordinatePlane',geometryId:'plane',points:[{x:50,y:50},{x:0,y:0},{x:100,y:100}],plane:planeDefaults};
@@ -37,4 +37,17 @@ test('axis-end resizing clips the line while leaving its through-points fixed',(
  assert.deepEqual(resized[3].points,[{x:-7,y:30},{x:77,y:30}]);
  const detached=refreshPlaneLines(marks,[plane,first,line]);
  assert.equal(detached[2].planeLine,undefined);
+});
+
+test('changing tick spacing preserves linked coordinates on each axis and leaves unlinked marks in place',()=>{
+ const changed={...plane,plane:{...plane.plane,xSpacing:5,ySpacing:20}};
+ const unlinked={kind:'point',points:[{x:50,y:25}]};
+ const updated=refreshPlaneLines([...marks,unlinked],[changed,first,second,line,unlinked]);
+ for(const [index,original] of [[1,first],[2,second]]){
+  assert.deepEqual(planeCoordinates(changed,updated[index].points[0]),planeCoordinates(plane,original.points[0]));
+ }
+ assert.deepEqual(updated[1].points,[{x:35,y:10}]);
+ assert.deepEqual(updated[2].points,[{x:55,y:10}]);
+ assert.deepEqual(updated[3].points,[{x:-7,y:10},{x:107,y:10}]);
+ assert.equal(updated[4],unlinked);
 });

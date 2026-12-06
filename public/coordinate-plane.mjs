@@ -102,6 +102,10 @@ export function planeContains({points:[,min,max]},at){
   return at.x>=min.x&&at.x<=max.x&&at.y>=min.y&&at.y<=max.y;
 }
 
+export function planeCoordinates({points:[origin],plane:{xSpacing,ySpacing,xStep,yStep}},at){
+  return {x:(at.x-origin.x)*xStep/xSpacing,y:(origin.y-at.y)*yStep/ySpacing};
+}
+
 export function planeLineEnds({points:[,min,max]},a,b){
   const length=Math.hypot(b.x-a.x,b.y-a.y);
   if(length<1e-8)return null;

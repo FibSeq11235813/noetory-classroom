@@ -42,6 +42,17 @@ the same site/browser profile.
 Run npm start (or Start-Classroom.cmd on Windows), then open
 http://127.0.0.1:4170/. No npm dependencies need downloading for local use.
 
+## Build the hosted Worker
+
+Run `npm run build:worker` to bundle the Worker and its assets from a fresh
+checkout. The bundle is written to `dist/worker-only/index.js` for local
+inspection and validation.
+
+For a full Sites package, supply the environment's `.openai/hosting.json` and
+run `npm run build`. This writes the bundle to `dist/server/index.js` and
+copies the Sites manifest into `dist/.openai/`. The standalone Node server
+and Render use `server.mjs` directly.
+
 ## What's changed
 
 - Drawing tools are in a vertical toolbar to the right of the PDF workspace.
