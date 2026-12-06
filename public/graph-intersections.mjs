@@ -1,9 +1,18 @@
 import {compileExpression} from "./expressions.mjs";
 
 export function compileGraphEquation(expression){
+  const sides=expression.split("=");
+  if(sides.length>2)throw new Error("Enter a single equation.");
+  if(sides.length===2 && (!/^\s*[xy]\s*$/i.test(sides[0]) || /\by\b/i.test(sides[1]))){
+    const left=compileExpression(sides[0],{linear:true});
+    const right=compileExpression(sides[1],{linear:true});
+    const [a,b,c]=left.map((value,index)=>value-right[index]);
+    if(![a,b,c].every(Number.isFinite)||(!a&&!b))throw new Error("The equation must describe one line.");
+    const vertical=b===0;
+    return {vertical,fn:{variables:[],evaluate:vertical?()=>-c/a:x=>(-a*x-c)/b}};
+  }
   const vertical=/^\s*x\s*=\s*/i.exec(expression);
   const rhs=vertical?expression.slice(vertical[0].length):expression;
-  if(vertical&&rhs.includes("="))throw new Error("Enter a single equation.");
   const fn=compileExpression(rhs);
   if(vertical&&fn.usesX)throw new Error("Use a constant or parameter after x =.");
   return {fn,vertical:!!vertical};
@@ -42,7 +51,7 @@ export function nearestGraphIntersection(equations,at,units,radius){
           if(Math.sign(value)===Math.sign(before))lo=mid;
           else hi=mid;
         }
-      }else if(Math.abs(after)<Math.abs(before)&&Math.abs(after)<=Math.abs(differences[k+1])){
+      }else if(k+1<xs.length&&Math.abs(after)<Math.abs(before)&&Math.abs(after)<Math.abs(differences[k+1])){
         // A touching intersection can be an isolated minimum without a sign change.
         hi=xs[k+1];
         for(let iteration=0;iteration<35;iteration++){
