@@ -9,6 +9,7 @@
     "start": "node server.mjs",
     "dev": "node server.mjs",
     "test": "node --test tests/*.test.mjs",
-    "build": "node scripts/build-hosted.mjs"
+    "build": "node scripts/build-hosted.mjs",
+    "build:worker": "node scripts/build-hosted.mjs --worker-only"
   }
 }

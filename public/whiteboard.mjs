@@ -1,11 +1,11 @@
 import {paintIntersection} from "./graph-intersections.mjs";
-import {planeDefaults,planeHandles,resizePlane,planeContains,planeLineEnds,refreshPlaneLines} from "./coordinate-plane.mjs";
+import {planeDefaults,planeHandles,resizePlane,planeContains,planeCoordinates,nearestPlaneLattice,planeLineEnds,refreshPlaneLines} from "./coordinate-plane.mjs";
 import {textImage,textLayout,resizeTextBox} from "./text-object.mjs";
 import {createFloatingTools} from "./floating-tools.mjs?sync=81";
 import {TOOL_CATALOG,defaultToolPolicy} from "./tool-policy.mjs";
 import {snapGeometry} from "./geometry-snap.mjs";
 import {compassHandles,compassHit,arcStep,paintCompass} from "./compass-tool.mjs";
-import {objectBounds,hitObject,moveObject,insideBox,selectionBounds,selectionCorners,resizeFactor,scaleObject} from "./object-selection.mjs";
+import {objectBounds,hitObject,moveObject,duplicateObjects,insideBox,selectionBounds,selectionCorners,resizeFactor,scaleObject} from "./object-selection.mjs";
 import {bindTouchNavigation,touchView} from "./touch-navigation.mjs";
 import {icon,iconButton} from "./ui-icons.mjs";
 import {eraseSweep} from "./partial-erase.mjs";
@@ -16,6 +16,7 @@ import {attachInputCheck} from "./input-check.mjs";
 import {normalizeFrame,adjustFrame,visiblePageFrame} from "./presentation-frame.mjs";
 const drawingTools=["pen","pencil","highlighter"];
 const instruments=["protractor","compass","ruler"];
+const selectionDirections=new Map([["ArrowLeft",[-1,0]],["ArrowRight",[1,0]],["ArrowUp",[0,-1]],["ArrowDown",[0,1]]]);
 let activeInkBoard=null;
 export function historyShortcut(event){
   if(event.defaultPrevented||event.isComposing||event.altKey||!(event.ctrlKey||event.metaKey))return null;
@@ -67,7 +68,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
         <label>Input mode <select class="input-mode" aria-label="Drawing input mode"><option value="pointer">Standard pen / touch</option><option value="mouse">Bamboo / legacy mouse</option></select></label><label><input class="ink-stabilize" type="checkbox">Stabilize strokes</label><label><input class="ink-snap" type="checkbox">Snap</label><label title="Optional variable width for compatible pens. Stable fixed width is the default."><input class="ink-pressure" type="checkbox">Pen pressure</label>
       </div>
       <div class="actions">
-        <button class="ink-undo" disabled>Undo</button><button class="ink-redo" disabled>Redo</button><button class="selection-delete" disabled>Delete selected</button><button class="board-out" aria-label="Zoom slide out">−</button><output class="board-zoom">100%</output><button class="board-in" aria-label="Zoom slide in">+</button>
+        <button class="ink-undo" disabled>Undo</button><button class="ink-redo" disabled>Redo</button><button class="selection-all" type="button" aria-keyshortcuts="Control+a Meta+a" hidden>Select all</button><button class="selection-copy" type="button" aria-label="Copy selected annotations" hidden disabled>Copy</button><button class="selection-paste" type="button" aria-label="Paste copied annotations" hidden disabled>Paste</button><button class="selection-duplicate" type="button" hidden disabled>Duplicate</button><details class="selection-nudge" hidden><summary>Nudge</summary><div class="actions"><button type="button" data-direction="ArrowLeft" aria-label="Nudge left">←</button><button type="button" data-direction="ArrowUp" aria-label="Nudge up">↑</button><button type="button" data-direction="ArrowDown" aria-label="Nudge down">↓</button><button type="button" data-direction="ArrowRight" aria-label="Nudge right">→</button></div></details><details class="selection-order" hidden><summary>Layer order</summary><div class="actions"><button type="button" class="selection-front">Bring to front</button><button type="button" class="selection-back">Send to back</button></div></details><label class="selection-color" hidden>Selection color <input type="color" value="#174a87"></label><label class="selection-width" hidden>Selection width <input type="number" min=".1" max="60" step=".1"></label><button class="selection-delete" disabled>Delete selected</button><button class="board-out" aria-label="Zoom slide out">−</button><output class="board-zoom">100%</output><button class="board-in" aria-label="Zoom slide in">+</button>
         <button class="board-fit">Fit page</button><button class="board-width">Fit width</button><button data-ink-tool="zoom">Zoom box</button>
         <label ${teacher?"hidden":""}><input class="board-scratch" type="checkbox">Extra scratch space</label>
         <button class="board-timer-toggle">Timer</button>
@@ -143,7 +144,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
   },true);
   let page=null,source=null,logicalHeight=700,originalHeight=700,marks=[],undo=[],redo=[],draft=null,gesture=null,guide=null;
   let compassAngle=0,compassLocked=false,snapIndicator=null,intersectionHover=null,mirroredGuide=null;
-  let selectedObjects=new Set();
+  let selectedObjects=new Set(),copiedAnnotations=[];
   const planeFields=[...root.querySelectorAll("[data-plane]")];
   let nextPlane={...planeDefaults},shownPlane;
   function selectedPlane(){
@@ -188,8 +189,11 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
   const radius=()=>clamp(Number(find(".guide-radius").value)||100,10,1000);
   const rotation=()=>Number(find(".guide-rotation").value||0)*Math.PI/180;
   const visibleHeight=()=>find(".board-scratch").checked?logicalHeight:originalHeight;
-  const status=text=>{find(".board-status").textContent=text;};
+  let showingPointStatus=false;
+  const status=text=>{find(".board-status").textContent=text;showingPointStatus=false;};
+  const clearPointStatus=()=>{if(showingPointStatus)status("");};
   function changed(){
+    clearPointStatus();
     find(".ink-undo").disabled=!undo.length;find(".ink-redo").disabled=!redo.length;
     onChange(clone(marks),{zoom,scratch:find(".board-scratch").checked,crop:clone(crop)});onPreview();
   }
@@ -198,15 +202,138 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     if(updated!==next)selectedObjects=new Set(updated.filter((mark,i)=>selectedObjects.has(next[i])));
     return updated;
   }
-  function edit(next){
+  function edit(next,{planeTransformApplied=false}={}){
     undo.push(marks);if(undo.length>80)undo.shift();
     // Drag previews already apply the plane transform from the original positions.
-    marks=linkedMarks(next,next);redo=[];changed();redraw();
+    marks=planeTransformApplied?next:linkedMarks(marks,next);redo=[];changed();redraw();
   }
   function liveSelection(){return [...selectedObjects].filter(mark=>marks.includes(mark));}
+  function selectionResizeBounds(selection){
+    if(selection.length===1&&selection[0].kind==="point")return null;
+    return selectionBounds(selection);
+  }
+  function pointPlane(mark,at){
+    const linked=mark.geometryId&&marks.find(line=>line.planeLine?.pointIds.includes(mark.geometryId))?.planeLine;
+    return marks.findLast(plane=>plane.kind==="coordinatePlane"&&planeContains(plane,at)&&
+      (!linked||linked.planeId===plane.geometryId));
+  }
+  function reportPoint(mark){
+    const at=mark.points[0],plane=pointPlane(mark,at);
+    if(plane){
+      const {x,y}=planeCoordinates(plane,at),format=value=>Number(value.toPrecision(8));
+      status(`Point (${format(x)}, ${format(y)})`);
+      showingPointStatus=true;
+    }
+  }
   function deleteSelection(){
     cancel();const selected=new Set(liveSelection());if(!selected.size)return;
     selectedObjects.clear();edit(marks.filter(mark=>!selected.has(mark)));
+  }
+  function selectAllAnnotations(){
+    if(readOnly||!source||tool!=="select"||!allowedTools.select)return;
+    cancel();
+    selectedObjects=new Set(marks);
+    if(marks.length)status(`${marks.length} annotation${marks.length===1?"":"s"} selected.`);
+    redraw();
+  }
+  const selectAllButton=find(".selection-all");
+  selectAllButton.onclick=selectAllAnnotations;
+  const duplicateButton=find(".selection-duplicate");
+  const copyButton=find(".selection-copy"),pasteButton=find(".selection-paste");
+  const selectionColor=find(".selection-color"),selectionColorInput=selectionColor.querySelector("input");
+  const selectionWidth=find(".selection-width"),selectionWidthInput=selectionWidth.querySelector("input");
+  const canRecolor=mark=>mark.kind!=="image"&&typeof mark.color==="string";
+  const canChangeWidth=mark=>!["image","text","point"].includes(mark.kind)&&Number.isFinite(mark.width);
+  let displayedColorMark=null,displayedWidthMark=null;
+  selectionColorInput.onchange=()=>updateSelectionStyle("color",selectionColorInput.value,canRecolor);
+  selectionWidthInput.onchange=()=>{
+    const value=selectionWidthInput.valueAsNumber;
+    if(!Number.isFinite(value)){
+      selectionWidthInput.value=displayedWidthMark?.width??"";
+      return;
+    }
+    const width=clamp(value,.1,60);
+    selectionWidthInput.value=width;
+    updateSelectionStyle("width",width,canChangeWidth);
+  };
+  function updateSelectionStyle(key,value,canUpdate){
+    if(readOnly||!source||tool!=="select"||!allowedTools.select||gesture)return;
+    const selection=new Set(liveSelection());
+    const replacements=new Set();
+    let edited=false;
+    const next=marks.map(mark=>{
+      if(!selection.has(mark))return mark;
+      const updated=canUpdate(mark)&&mark[key]!==value?{...mark,[key]:value}:mark;
+      if(updated!==mark)edited=true;
+      replacements.add(updated);
+      return updated;
+    });
+    if(edited){selectedObjects=replacements;edit(next);}
+  }
+  const orderControls=find(".selection-order");
+  find(".selection-front").onclick=()=>reorderSelection(true);
+  find(".selection-back").onclick=()=>reorderSelection(false);
+  function reorderSelection(toFront){
+    if(readOnly||!source||tool!=="select"||!allowedTools.select||gesture)return;
+    const selected=marks.filter(mark=>selectedObjects.has(mark));
+    if(!selected.length)return;
+    const others=marks.filter(mark=>!selectedObjects.has(mark));
+    const next=toFront?[...others,...selected]:[...selected,...others];
+    orderControls.open=false;
+    if(next.some((mark,index)=>mark!==marks[index]))edit(next);
+  }
+  const nudgeControls=find(".selection-nudge");
+  for(const button of nudgeControls.querySelectorAll("button[data-direction]")){
+    button.onclick=()=>nudgeSelection(selectionDirections.get(button.dataset.direction),5);
+  }
+  copyButton.onclick=copySelectedAnnotations;
+  pasteButton.onclick=pasteAnnotations;
+  function copySelectedAnnotations(){
+    if(readOnly||!source||tool!=="select"||!allowedTools.select)return false;
+    const selected=marks.filter(mark=>selectedObjects.has(mark));
+    if(!selected.length)return false;
+    copiedAnnotations=clone(selected);
+    status(`${selected.length} annotation${selected.length===1?"":"s"} copied in this workspace.`);
+    redraw();
+    return true;
+  }
+  function pasteAnnotations(){
+    if(readOnly||!source||tool!=="select"||!allowedTools.select||!copiedAnnotations.length)return;
+    cancel();
+    placeAnnotationCopies(copiedAnnotations,"pasted");
+  }
+  function nudgeSelection(direction,step){
+    if(readOnly||tool!=="select"||!allowedTools.select||!source||gesture||!direction)return;
+    const selection=new Set(liveSelection());
+    if(!selection.size)return;
+    const moved=new Set(),next=marks.map(mark=>{
+      if(!selection.has(mark))return mark;
+      const result=moveObject(mark,direction[0]*step,direction[1]*step);
+      moved.add(result);
+      return result;
+    });
+    selectedObjects=moved;
+    edit(next);
+    const [point]=liveSelection();
+    if(selection.size===1&&point?.kind==="point")reportPoint(point);
+  }
+  duplicateButton.onclick=()=>{
+    if(readOnly||!source||tool!=="select"||!allowedTools.select)return;
+    cancel();
+    placeAnnotationCopies(marks.filter(mark=>selectedObjects.has(mark)),"duplicated");
+  };
+  function placeAnnotationCopies(selected,action){
+    const bounds=selectionBounds(selected);
+    if(!bounds)return;
+    const offset=(start,size,limit)=>{
+      const low=-start,high=limit-start-size;
+      if(low>high)return low;
+      return clamp(high>0?12:-12,low,high);
+    };
+    const copies=duplicateObjects(selected,offset(bounds.x,bounds.width,1000),offset(bounds.y,bounds.height,visibleHeight()));
+    selectedObjects=new Set(copies);
+    edit([...marks,...copies]);
+    status(`${copies.length} annotation${copies.length===1?"":"s"} ${action}.`);
   }
   find(".selection-delete").onclick=deleteSelection;
   find(".selection-delete").title="Delete selected (Delete / Backspace)";
@@ -275,6 +402,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
   }
   function choose(next){
     if(!allowedTools[next])return;
+    clearPointStatus();
     finishWidthAdjustment();
     pendingSnippet=null;
     const oldKey=tool,nextKey=next;
@@ -290,6 +418,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     geometry();positionEraser();redraw();
     syncPlaneControls();floating?.activateDrawing();onPreview();
     if(tool==="coordinatePlane")status("Click to place a coordinate plane. Drag it to move, or drag an axis tip to resize.");
+    if(tool==="select")status("Select annotations to move them. Use Ctrl+C or Cmd+C to copy and Ctrl+V or Cmd+V to paste on a page.");
 
   }
   for(const button of toolButtons)button.onclick=()=>{
@@ -484,6 +613,27 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
       ink.setTransform(scale*tile.dpr,0,0,scale*tile.dpr,-tile.x*tile.dpr,-tile.y*tile.dpr);
       for(const mark of marks)paintMark(ink,mark);
       find(".selection-delete").disabled=!liveSelection().length;
+      selectAllButton.hidden=readOnly||tool!=="select"||!allowedTools.select;
+      selectAllButton.disabled=!marks.length;
+      duplicateButton.hidden=selectAllButton.hidden;
+      duplicateButton.disabled=!liveSelection().length;
+      copyButton.hidden=pasteButton.hidden=selectAllButton.hidden;
+      copyButton.disabled=duplicateButton.disabled;
+      pasteButton.disabled=!copiedAnnotations.length||!source;
+      const colorMark=liveSelection().find(canRecolor);
+      selectionColor.hidden=selectAllButton.hidden||!colorMark;
+      if(colorMark!==displayedColorMark){
+        displayedColorMark=colorMark;
+        if(colorMark)selectionColorInput.value=colorMark.color;
+      }
+      const widthMark=liveSelection().find(canChangeWidth);
+      selectionWidth.hidden=selectAllButton.hidden||!widthMark;
+      if(widthMark!==displayedWidthMark){
+        displayedWidthMark=widthMark;
+        if(widthMark)selectionWidthInput.value=widthMark.width;
+      }
+      nudgeControls.hidden=selectAllButton.hidden||duplicateButton.disabled;
+      orderControls.hidden=selectAllButton.hidden||duplicateButton.disabled;
       syncPlaneControls();
       const plane=selectedPlane();
       if(plane&&!readOnly){
@@ -504,7 +654,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
         for(const mark of selectedObjects)if(marks.includes(mark)){
           const b=objectBounds(mark),pad=5/scale;ink.strokeRect(b.x-pad,b.y-pad,b.width+pad*2,b.height+pad*2);
         }
-        const box=selectionBounds(liveSelection());
+        const box=selectionResizeBounds(liveSelection());
         if(box){
           ink.setLineDash([]);ink.strokeRect(box.x,box.y,box.width,box.height);
           ink.fillStyle="#fff";
@@ -578,11 +728,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     if(plane){
       const hit=snapGeometry(at,marks.filter(mark=>mark.kind==="line"),14/scale,{lines:false});
       if(hit.kind==="intersection"&&planeContains(plane,hit.point)){
-        const [origin]=plane.points,{xSpacing,ySpacing,xStep,yStep}=plane.plane;
-        intersectionHover={at:hit.point,value:{
-          x:(hit.point.x-origin.x)*xStep/xSpacing,
-          y:(origin.y-hit.point.y)*yStep/ySpacing
-        }};
+        intersectionHover={at:hit.point,value:planeCoordinates(plane,hit.point)};
       }
     }
     if(allowedTools[tool]&&["line","point","compass"].includes(tool))snapPoint(at);
@@ -639,7 +785,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
           return true;
         }
       }
-      const selected=liveSelection(),bounds=selectionBounds(selected),corners=bounds?selectionCorners(bounds):[];
+      const selected=liveSelection(),bounds=selectionResizeBounds(selected),corners=bounds?selectionCorners(bounds):[];
       const handle=plane||tool==="coordinatePlane"?-1:corners.findIndex(corner=>Math.hypot(corner.x-at.x,corner.y-at.y)<=14/scale);
       const hit=[...marks].reverse().find(mark=>(tool!=="coordinatePlane"||mark.kind==="coordinatePlane")&&hitObject(mark,at,8/scale));
       if(handle>=0){
@@ -723,6 +869,13 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
           const [a,b]=mark.points,fromLeft=active.textResizeLeft;
           const width=Math.min(fromLeft?b.x:1000-a.x,Math.max(mark.fontSize+6,b.x-a.x+(fromLeft?-dx:dx)));
           moved=resizeTextBox(ink,mark,width,{fromLeft});
+        }else if(mark.kind==="point"&&active.objectSelected.size===1){
+          const original=mark.points[0],destination={x:original.x+dx,y:original.y+dy};
+          const plane=pointPlane(mark,destination);
+          const nearest=plane&&find(".object-snap").checked?nearestPlaneLattice(destination,plane):null;
+          snapIndicator=nearest&&distance(destination,nearest)<=12/scale?nearest:null;
+          const target=snapIndicator||destination;
+          moved=target.x===original.x&&target.y===original.y?mark:{...mark,points:[target]};
         }else moved=active.resizeAnchor?scaleObject(mark,active.resizeAnchor,resizeFactor(active.resizeAnchor,active.resizeCorner,dx,dy)):moveObject(mark,dx,dy);
         selectedObjects.add(moved);return moved;
       });marks=linkedMarks(active.objectOriginal,movedMarks);redraw();onPreview();return;
@@ -784,13 +937,18 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
   function endPointer(event){
     if(event.pointerId!==gesture?.id)return;
     if(gesture.objectMove){
-      const next=marks,selection=selectedObjects,moved=gesture.objectMoved;
-      cancel();if(moved){edit(next);selectedObjects=selection;redraw();}return;
+      const next=marks,selection=selectedObjects;
+      const moved=gesture.objectMoved&&next.some((mark,index)=>mark!==gesture.objectOriginal[index]);
+      cancel();if(moved){selectedObjects=selection;edit(next,{planeTransformApplied:true});}
+      clearPointStatus();
+      const selected=liveSelection();
+      if(selected.length===1&&selected[0].kind==="point")reportPoint(selected[0]);
+      return;
     }
     if(gesture.objectBox){
       const {start,end}=gesture;
       for(const mark of marks)if(insideBox(mark,start,end))selectedObjects.add(mark);
-      cancel();return;
+      cancel();clearPointStatus();return;
     }
     if(gesture.zoomBox){
       const a=gesture.start,b=gesture.end,w=Math.abs(b.x-a.x),h=Math.abs(b.y-a.y),selected=selectionCallback;
@@ -816,7 +974,10 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
         ...through.anchors.map((point,i)=>[point,anchors[i]])]);
       result.planeLine={planeId,pointIds:anchors.map(point=>point.geometryId)};
       edit([...marks.map(mark=>replacements.get(mark)||mark),result]);
-    }else if(result&&!result.guideOnly)edit([...marks,result]);
+    }else if(result&&!result.guideOnly){
+      edit([...marks,result]);
+      if(result.kind==="point")reportPoint(result);
+    }
     if(wasSnippet){pendingSnippet=null;choose("pen");status("Snippet placed. Undo removes it.");}
   }
   const inputSelect=find(".input-mode");
@@ -937,12 +1098,35 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     find(".ink-redo").title="Redo (Ctrl+Y / Ctrl+Shift+Z / Cmd+Shift+Z)";
     find(".ink-undo").setAttribute("aria-keyshortcuts","Control+z Meta+z");
     find(".ink-redo").setAttribute("aria-keyshortcuts","Control+y Control+Shift+z Meta+Shift+z");
+    viewport.addEventListener("keydown",event=>{
+      if(event.target!==viewport||event.defaultPrevented||event.isComposing||event.altKey||event.ctrlKey||event.metaKey||
+        tool!=="select"||!allowedTools.select||!source||gesture)return;
+      const direction=selectionDirections.get(event.key);
+      if(!direction)return;
+      if(!liveSelection().length)return;
+      event.preventDefault();
+      if(event.repeat)return;
+      nudgeSelection(direction,event.shiftKey?10:1);
+    });
     window.addEventListener("keydown",event=>{
       const deleting=event.key==="Delete"||event.key==="Backspace";
-      const action=historyShortcut(event);if((!action&&!deleting)||!source||!root.getClientRects().length)return;
+      const selectionKey=event.target===viewport&&tool==="select"&&allowedTools.select&&!event.defaultPrevented&&!event.isComposing&&
+        (event.ctrlKey||event.metaKey)&&!event.altKey&&!event.shiftKey?event.key.toLowerCase():"";
+      const selectAll=selectionKey==="a",copy=selectionKey==="c",paste=selectionKey==="v"&&copiedAnnotations.length>0;
+      const action=historyShortcut(event);if((!action&&!deleting&&!selectAll&&!copy&&!paste)||!source||!root.getClientRects().length)return;
       if(event.target instanceof Element&&event.target.closest("input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=textbox]"))return;
       const dialog=document.querySelector("dialog[open]");if(dialog&&!dialog.contains(root))return;
       if(activeInkBoard&&activeInkBoard!==root&&activeInkBoard.getClientRects().length)return;
+      if(selectAll){event.preventDefault();selectAllAnnotations();return;}
+      if(copy){
+        if(copySelectedAnnotations())event.preventDefault();
+        return;
+      }
+      if(paste){
+        event.preventDefault();
+        if(!event.repeat)pasteAnnotations();
+        return;
+      }
       if(deleting){if(liveSelection().length){event.preventDefault();deleteSelection();}return;}
       event.preventDefault();activeInkBoard=root;
       // Use the same history actions as the toolbar, including an active eraser drag.

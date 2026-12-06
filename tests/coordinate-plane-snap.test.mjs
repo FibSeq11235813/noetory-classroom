@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {planeDefaults,validCoordinatePlane} from '../public/coordinate-plane.mjs';
+import {planeCoordinates,planeDefaults,validCoordinatePlane} from '../public/coordinate-plane.mjs';
 import {snapGeometry} from '../public/geometry-snap.mjs';
 import {moveObject,scaleObject} from '../public/object-selection.mjs';
 
@@ -36,4 +36,12 @@ test('lattice wins over an existing off-grid point and old planes use full inter
  const point={kind:'point',points:[{x:114,y:191}]};
  assert.equal(validCoordinatePlane(old),true);
  assert.deepEqual(lattice(point.points[0],[old,point]),{point:{x:120,y:188},target:true,kind:'lattice'});
+});
+
+test('plane coordinates respect different axis units, inverted y and fractional snaps',()=>{
+ const scaled={...plane,plane:{...plane.plane,xStep:5,yStep:2,snapDivisions:4}};
+ const point=lattice({x:114,y:191},[scaled]).point;
+ assert.deepEqual(planeCoordinates(scaled,point),{x:3.75,y:1.5});
+ assert.deepEqual(planeCoordinates(scaled,{x:80,y:212}),{x:-5,y:-2});
+ assert.deepEqual(planeCoordinates(scaled,plane.points[0]),{x:0,y:0});
 });
