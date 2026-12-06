@@ -668,6 +668,7 @@ async function join(code,name){
   $("studentFeedback").textContent="Teacher feedback";
   Object.assign(state,{role:"student",room:code,name,participant:null,workDirty:false,workRevision:0});
   await ensureParticipant(code,name);
+  $("share").disabled=false;
   const savedBookmarks=store.get(studentBookmarksKey(),[]);
   studentBookmarks=new Set(Array.isArray(savedBookmarks)?savedBookmarks:[]);
   setStudentSlidesOpen(false);
@@ -901,7 +902,7 @@ function renderSharedWork(){
   const matching=sharedSubmissions.filter(item=>
     (!selectedSlide||String(item.slide)===selectedSlide)&&
     (!studentQuery||item.name.toLowerCase().includes(studentQuery)));
-  const unreviewed=matching.filter(item=>!item.feedback_time);
+  const unreviewed=matching.filter(item=>!item.feedback_time||item.time>item.feedback_time);
   const items=unreviewedOnly?unreviewed:matching;
   const label=`Needs feedback (${unreviewed.length})`;
   if(showUnreviewedSubmissions.textContent!==label)showUnreviewedSubmissions.textContent=label;
@@ -933,7 +934,7 @@ function renderSharedWork(){
     list(entries,submissions,item=>{
       const slide=sharedSlideNames.get(item.slide)||"Slide";
       const time=new Date(item.time).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});
-      const action=button(`${slide} · ${time}${item.feedback_time?" · Reviewed":""}`,event=>void viewSubmission(item,slide,event.currentTarget));
+      const action=button(`${slide} · ${time}${item.feedback_time?(item.time>item.feedback_time?" · Updated":" · Reviewed"):""}`,event=>void viewSubmission(item,slide,event.currentTarget));
       action.dataset.inboxFocus="submission:"+item.id;
       return action;
     });
@@ -1049,7 +1050,7 @@ $("discardFeedbackDraft").onclick=()=>{
 };
 $("saveFeedback").onclick=async()=>{
   if($("saveFeedback").disabled||!activeSubmission)return;
-  const {room,token,sessionVersion}=state,{id}=activeSubmission;
+  const {room,token,sessionVersion}=state,{id,time:submissionTime}=activeSubmission;
   const key=feedbackSaveKey(room,id);
   const body=feedbackEditorValue();
   const sameSession=()=>room===state.room&&sessionVersion===state.sessionVersion;
@@ -1058,15 +1059,15 @@ $("saveFeedback").onclick=async()=>{
   syncFeedbackEditor();
   $("feedbackStatus").textContent="Sending feedback…";
   try{
-    const result=await api(`/api/rooms/${room}/submissions/${id}`,{method:"PATCH",token,body});
+    const result=await api(`/api/rooms/${room}/submissions/${id}`,{method:"PATCH",token,body:{...body,submissionTime}});
     feedbackDrafts.delete(key);
     if(sameSession()){
       const latest=sharedSubmissions.find(item=>item.id===id);
-      if(latest)Object.assign(latest,body);
+      if(latest)Object.assign(latest,body,{feedback_time:result.feedback_time});
       $("inbox").dataset.key="";
     }
     if(viewingThisSubmission()){
-      Object.assign(activeSubmission,body);
+      Object.assign(activeSubmission,body,{feedback_time:result.feedback_time});
       $("feedbackStatus").textContent=result.delivered?"Feedback sent privately.":"Saved for teacher only: this older submission has no student ID.";
     }
   }catch(error){
@@ -1384,7 +1385,7 @@ $("downloadStudentWork").onclick=async()=>{
   }finally{download.disabled=false;}
 };
 $("share").onclick=async()=>{
-  if(!state.room||state.current===null)return;
+  if(!state.room||state.current===null||$("share").disabled)return;
   if(studentLoadingSlide!==null){workStatus("Wait for the slide to finish loading before sharing.");return;}
   if(studentView!=="Graph"&&studentSnapshotRender)return;
   $("share").disabled=true;
@@ -1396,14 +1397,14 @@ $("share").onclick=async()=>{
     const work=view==="Graph"?undefined:{version:1,type:"slide",marks:studentBoard.getMarks(),scratch:studentBoard.getScratch()};
     const copy=view==="Graph"?studentGraph.snapshot():await renderStudentSnapshot();
     if(!sameSession())return;
-    await api(`/api/rooms/${room}/submissions`,{method:"POST",token:participant?.token,
+    const result=await api(`/api/rooms/${room}/submissions`,{method:"POST",token:participant?.token,
       body:{slide,name,participantId:participant?.id,image:copy.toDataURL("image/jpeg",.8),work}});
     if(sameView()){
       noteStudentActivity("shared");
-      workStatus("A snapshot was shared with your teacher.");
+      workStatus(result.updated?"Your shared slide was updated.":"A snapshot was shared with your teacher.");
     }
   }catch(error){if(sameView())workStatus(error.message);}
-  finally{$("share").disabled=!state.room;}
+  finally{if(sameSession())$("share").disabled=!state.room;}
 };
 
 $("revealGraph").onclick=async()=>{

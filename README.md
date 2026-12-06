@@ -1,4 +1,6 @@
-# Paperdesk Classroom 0.8.12
+# Paperdesk Classroom 0.8.13
+
+See [RELEASE-0.8.13.md](RELEASE-0.8.13.md) for repeat-share handling on Render.
 
 See [RELEASE-0.8.12.md](RELEASE-0.8.12.md) for the updated student drawing defaults.
 
