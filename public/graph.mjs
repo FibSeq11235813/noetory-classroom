@@ -1,25 +1,16 @@
 import {compileGraphEquation,nearestGraphIntersection,paintIntersection} from "./graph-intersections.mjs";
+import {mountGraphTable} from "./graph-table.mjs";
+import {touchMetrics} from "./touch-navigation.mjs";
 const colors=["#205db2","#c43459","#13816b","#9851b3","#d87818","#243b53"];
-<<<<<<< Updated upstream
-=======
 const zoomStep=1.4;
 const keyboardPan=new Map([["ArrowLeft",[-1,0]],["ArrowRight",[1,0]],["ArrowUp",[0,1]],["ArrowDown",[0,-1]]]);
->>>>>>> Stashed changes
 const defaultState=()=>({rows:[{expression:"y=x^2",color:colors[0],visible:true},
-  {expression:"y=2x+1",color:colors[1],visible:true}],parameters:{},center:[0,0],units:40});
+  {expression:"y=2x+1",color:colors[1],visible:true}],parameters:{},center:[0,0],units:40,boldCurves:false,axisNumbers:true,gridLines:true});
 const clone=value=>JSON.parse(JSON.stringify(value));
 export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
   root.innerHTML=`
-<<<<<<< Updated upstream
-    <div class="graph-layout"><details class="graph-controls" open>
-      <summary>Equations</summary><div class="graph-settings"><p class="graph-help">Enter y=f(x), x=4, or a linear equation like 3x+4y=3. Use ^ for powers, pi, sqrt(x), sin(x), or parameters like a*x^2+b. Trig uses radians.</p>
-      <div class="equations"></div><button class="add-function">+ Add equation</button>
-      <div class="parameters"></div><p class="graph-help">Drag to pan. Scroll or pinch to zoom.</p></div>
-    </details><div class="graph-plot"><div class="actions graph-navigation"><button class="graph-out" aria-label="Zoom graph out">−</button><button class="graph-in" aria-label="Zoom graph in">+</button><button class="graph-reset">Reset axes</button><output class="graph-readout" aria-live="off"></output></div>
-    <div class="graph-stage"><canvas class="graph-canvas" width="1000" height="700" aria-label="Cartesian plane"></canvas></div></div></div>`;
-=======
     <div class="graph-layout"><details class="graph-controls" ${matchMedia("(min-width: 1001px)").matches?"open":""}>
-      <summary class="graph-function-summary">Functions</summary><p class="graph-help">Enter y=f(x) or a vertical line like x=4. Use ^ for powers, pi, sqrt(x), sin(x), or parameters like a*x^2+b. Trig uses radians.</p>
+      <summary class="graph-function-summary">Functions</summary><p class="graph-help">Enter y=f(x), a vertical line like x=4, or a linear equation like 3x+4y=3. Use ^ for powers, pi, sqrt(x), sin(x), or parameters like a*x^2+b. Trig uses radians.</p>
       <div class="equations"></div><div class="actions">
         <button class="add-function" type="button">+ Add function</button>
         <button class="toggle-functions" type="button">Hide all functions</button>
@@ -54,7 +45,7 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
         </form>
       </details>
       <div class="parameters"></div><button class="reset-parameters" type="button" hidden>Reset parameters</button><p class="graph-help graph-input-help">Drag or use the arrow keys on the graph to pan. Scroll, pinch, or press + or − to zoom. Press Home to reset the axes. Tap to read coordinates, or hover near an intersection to locate it.</p>
-    </details><div><div class="actions graph-navigation"><button class="graph-out" aria-label="Zoom graph out">−</button><button class="graph-in" aria-label="Zoom graph in">+</button><button class="graph-reset">Reset axes</button><button class="graph-table-toggle" type="button" aria-expanded="false">Table of values</button><button class="graph-download" type="button">Download PNG</button><output class="graph-readout" aria-live="off"></output></div>
+    </details><div class="graph-plot"><div class="actions graph-navigation"><button class="graph-out" aria-label="Zoom graph out">−</button><button class="graph-in" aria-label="Zoom graph in">+</button><button class="graph-reset">Reset axes</button><button class="graph-table-toggle" type="button" aria-expanded="false">Table of values</button><button class="graph-download" type="button">Download PNG</button><output class="graph-readout" aria-live="off"></output></div>
     <section class="graph-table-panel" aria-label="Table of values" hidden>
       <details class="graph-table-options">
         <summary>Table options</summary>
@@ -72,16 +63,13 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
         <table aria-label="Values for visible y-functions"><thead></thead><tbody></tbody></table>
       </div>
     </section>
-    <canvas class="graph-canvas" width="1000" height="700" tabindex="0" aria-label="Cartesian plane" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Home = - Shift+="></canvas>
+    <div class="graph-stage"><canvas class="graph-canvas" width="1000" height="700" tabindex="0" aria-label="Cartesian plane" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Home = - Shift+="></canvas></div>
     <span class="graph-keyboard-status" role="status"></span></div></div>`;
->>>>>>> Stashed changes
   const find=selector=>root.querySelector(selector);
   const canvas=find("canvas"),ctx=canvas.getContext("2d");
-  let data=defaultState(), compiled=[],drag=null,hover=null,frame;
+  const gridControl=find(".graph-grid"),boldCurves=find(".graph-bold-curves"),axisNumbers=find(".graph-axis-numbers");
+  let data=defaultState(), compiled=[],drag=null,tap=null,hover=null,frame;
   const pointers=new Map();
-<<<<<<< Updated upstream
-  const emit=()=>onChange(clone(data));
-=======
   const pointerMetrics=()=>touchMetrics(Array.from(pointers.values(),([x,y])=>({x,y})));
   const tablePanel=find(".graph-table-panel"),tableToggle=find(".graph-table-toggle");
   if(root.id){
@@ -106,7 +94,6 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
   };
   const emit=()=>{refreshTable();onChange(clone(data));};
   const defaultParameter=name=>name==="a"?1:0;
->>>>>>> Stashed changes
   function prepare(){
     const variables=new Set();
     compiled=data.rows.map(row=>{
@@ -116,12 +103,10 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
         return {fn,vertical};
       }catch(error){return {error:error.message};}
     });
-    for(const name of variables)if(!Number.isFinite(data.parameters[name]))data.parameters[name]=name==="a"?1:0;
+    for(const name of variables)if(!Number.isFinite(data.parameters[name]))data.parameters[name]=defaultParameter(name);
     return [...variables].sort().slice(0,12);
   }
   function schedule(){cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>draw());}
-<<<<<<< Updated upstream
-=======
   function insertFunction(index,row){
     if(data.rows.length>=12)return;
     data.rows.splice(index,0,row);
@@ -145,20 +130,31 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
     updateFunctionVisibilityControl();
     draw();emit();
   };
->>>>>>> Stashed changes
   function fields(){
     const vars=prepare();
+    find(".add-function").disabled=data.rows.length>=12;
+    find(".graph-add-example").disabled=data.rows.length>=12;
+    updateFunctionVisibilityControl();
     find(".equations").replaceChildren(...data.rows.map((row,index)=>{
       const group=document.createElement("div");group.className="equation";
       const visible=document.createElement("input");visible.type="checkbox";visible.checked=row.visible;
-      visible.setAttribute("aria-label","Show equation "+(index+1));
-      visible.onchange=()=>{row.visible=visible.checked;draw();emit();};
+      visible.setAttribute("aria-label","Show function "+(index+1));
+      visible.onchange=()=>{row.visible=visible.checked;updateFunctionVisibilityControl();draw();emit();};
       const color=document.createElement("input");color.type="color";color.value=row.color;
-      color.setAttribute("aria-label","Equation "+(index+1)+" color");
+      color.setAttribute("aria-label","Function "+(index+1)+" color");
       color.oninput=()=>{row.color=color.value;draw();emit();};
       const input=document.createElement("input");input.type="text";input.value=row.expression;input.maxLength=300;
-      input.spellcheck=false;input.setAttribute("aria-label","Equation "+(index+1));
-      const remove=document.createElement("button");remove.textContent="×";remove.setAttribute("aria-label","Remove equation "+(index+1));
+      input.spellcheck=false;input.setAttribute("aria-label","Function "+(index+1));
+      const duplicate=document.createElement("button");
+      duplicate.type="button";duplicate.textContent="⧉";duplicate.title="Duplicate function";
+      duplicate.setAttribute("aria-label","Duplicate function "+(index+1));
+      duplicate.disabled=data.rows.length>=12;
+      duplicate.onclick=()=>{
+        const preferred=colors[data.rows.length%colors.length];
+        const nextColor=preferred===row.color?colors.find(color=>color!==row.color):preferred;
+        insertFunction(index+1,{...row,color:nextColor});
+      };
+      const remove=document.createElement("button");remove.textContent="×";remove.setAttribute("aria-label","Remove function "+(index+1));
       remove.onclick=()=>{data.rows.splice(index,1);fields();draw();emit();};
       const error=document.createElement("p");error.className="equation-error";error.setAttribute("role","status");
       error.textContent=compiled[index].error||"";
@@ -167,37 +163,66 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
         error.textContent=compiled[index].error||"";
         parameterFields();schedule();emit();
       };
-      group.append(visible,color,input,remove,error);return group;
+      group.append(visible,color,input,duplicate,remove,error);return group;
     }));
     parameterFields(vars);
   }
   function parameterFields(vars=prepare()){
     const panel=find(".parameters");
+    find(".reset-parameters").hidden=!vars.length;
     const key=vars.join(",");
     if(panel.dataset.variables===key)return;
     panel.dataset.variables=key;panel.replaceChildren();
     for(const name of vars){
-      const label=document.createElement("label");label.className="parameter";
+      const row=document.createElement("div");row.className="parameter";
       const heading=document.createElement("span");heading.textContent=name+" = ";
-      const number=document.createElement("input");number.type="number";number.step="0.1";number.value=data.parameters[name];
+      const number=document.createElement("input");number.type="number";number.step="any";number.value=data.parameters[name];
       number.min="-100";number.max="100";number.setAttribute("aria-label","Parameter "+name+" value");
-      const range=document.createElement("input");range.type="range";range.min="-10";range.max="10";range.step="0.1";
-      range.value=data.parameters[name];range.setAttribute("aria-label","Parameter "+name);
-      function update(value){
-        const parsed=Number(value);
-        if(!Number.isFinite(parsed))return;
-        data.parameters[name]=Math.min(100,Math.max(-100,parsed));
-        range.value=data.parameters[name];number.value=data.parameters[name];draw();emit();
+      const range=document.createElement("input");range.type="range";range.step="0.1";
+      range.setAttribute("aria-label","Parameter "+name);
+      function syncSlider(){
+        const value=data.parameters[name];
+        const extent=Math.max(10,Math.ceil(Math.abs(value)/10)*10);
+        range.min=-extent;range.max=extent;range.value=value;
       }
-      number.oninput=()=>update(number.value);range.oninput=()=>update(range.value);
-      label.append(heading,number,range);panel.append(label);
+      function update(value){
+        if(!Number.isFinite(value)||value===data.parameters[name])return;
+        data.parameters[name]=value;
+        draw();emit();
+      }
+      number.oninput=()=>{
+        if(number.validity.valid)update(number.valueAsNumber);
+        syncSlider();
+      };
+      number.onblur=()=>{
+        if(Number.isFinite(number.valueAsNumber))update(Math.max(-100,Math.min(100,number.valueAsNumber)));
+        number.value=data.parameters[name];
+        syncSlider();
+      };
+      range.oninput=()=>{
+        update(range.valueAsNumber);
+        number.value=data.parameters[name];
+      };
+      const reset=document.createElement("button");
+      reset.type="button";
+      reset.className="parameter-reset";
+      reset.textContent="↺";
+      reset.title=`Reset ${name} to ${defaultParameter(name)}`;
+      reset.setAttribute("aria-label",reset.title);
+      reset.onclick=()=>{
+        update(defaultParameter(name));
+        number.value=data.parameters[name];
+        syncSlider();
+      };
+      syncSlider();
+      row.append(heading,range,number,reset);panel.append(row);
     }
   }
   const toWorld=(px,py)=>[data.center[0]+(px-500)/data.units,data.center[1]-(py-350)/data.units];
-  function zoom(factor,px=500,py=350){
-    const before=toWorld(px,py);
+  function zoom(factor,anchor=[500,350],destination=anchor){
+    const before=toWorld(...anchor);
     data.units=Math.min(1e5,Math.max(0.02,data.units*factor));
-    const after=toWorld(px,py);
+    const after=toWorld(...destination);
     data.center[0]+=before[0]-after[0];data.center[1]+=before[1]-after[1];
     draw();
   }
@@ -221,14 +246,20 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
     const step=(ratio<2?1:ratio<5?2:5)*power;
     const sx=x=>500+(x-data.center[0])*data.units,sy=y=>350-(y-data.center[1])*data.units;
     const label=value=>Math.abs(value)<step/100?"0":Number(value.toPrecision(5)).toString();
-    ctx.font="13px system-ui";ctx.lineWidth=1;
+    ctx.font="13px system-ui";ctx.lineWidth=1;ctx.fillStyle="#52657b";
+    const grid=data.gridLines;
+    const axisX=Math.min(995,Math.max(5,sx(0))),axisY=Math.min(695,Math.max(5,sy(0)));
     for(let x=Math.ceil(left/step)*step;x<=right;x+=step){
-      const px=sx(x);ctx.strokeStyle="#e0e7ef";ctx.beginPath();ctx.moveTo(px,0);ctx.lineTo(px,700);ctx.stroke();
-      ctx.fillStyle="#52657b";ctx.fillText(label(x),px+4,Math.min(684,Math.max(16,sy(0)+16)));
+      const px=sx(x);
+      ctx.strokeStyle=grid?"#e0e7ef":"#52657b";ctx.beginPath();
+      ctx.moveTo(px,grid?0:axisY-4);ctx.lineTo(px,grid?700:axisY+4);ctx.stroke();
+      if(data.axisNumbers)ctx.fillText(label(x),px+4,Math.min(684,Math.max(16,sy(0)+16)));
     }
     for(let y=Math.ceil(bottom/step)*step;y<=top;y+=step){
-      const py=sy(y);ctx.strokeStyle="#e0e7ef";ctx.beginPath();ctx.moveTo(0,py);ctx.lineTo(1000,py);ctx.stroke();
-      ctx.fillStyle="#52657b";if(Math.abs(y)>step/100)ctx.fillText(label(y),Math.min(945,Math.max(4,sx(0)+5)),py-5);
+      const py=sy(y);
+      ctx.strokeStyle=grid?"#e0e7ef":"#52657b";ctx.beginPath();
+      ctx.moveTo(grid?0:axisX-4,py);ctx.lineTo(grid?1000:axisX+4,py);ctx.stroke();
+      if(data.axisNumbers&&Math.abs(y)>step/100)ctx.fillText(label(y),Math.min(945,Math.max(4,sx(0)+5)),py-5);
     }
     ctx.strokeStyle="#52657b";ctx.lineWidth=1.7;
     ctx.beginPath();ctx.moveTo(sx(0),0);ctx.lineTo(sx(0),700);ctx.moveTo(0,sy(0));ctx.lineTo(1000,sy(0));ctx.stroke();
@@ -237,7 +268,7 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
     for(const [index,row] of data.rows.entries()){
       const {fn,vertical}=compiled[index];
       if(!row.visible || !fn)continue;
-      ctx.strokeStyle=row.color;ctx.lineWidth=2.6;ctx.beginPath();
+      ctx.strokeStyle=row.color;ctx.lineWidth=data.boldCurves?4.5:2.6;ctx.beginPath();
       if(vertical){
         const x=sx(fn.evaluate(0,data.parameters));
         if(Number.isFinite(x)&&x>=0&&x<=1000){ctx.moveTo(x,0);ctx.lineTo(x,700);ctx.stroke();}
@@ -280,16 +311,40 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
     }
     if(showHover&&hover)paintIntersection(ctx,{x:sx(hover.x),y:sy(hover.y)},hover,canvas.clientWidth/1000||1,1000);
   }
-  find(".add-function").onclick=()=>{
-    if(data.rows.length>=12)return;
-    data.rows.push({expression:"",color:colors[data.rows.length%colors.length],visible:true});
-    fields();draw();emit();find(".equations").lastElementChild.querySelector('input[type=text]').focus();
+  find(".graph-examples").onsubmit=event=>{
+    event.preventDefault();
+    insertFunction(data.rows.length,{
+      expression:find(".graph-example").value,
+      color:colors[data.rows.length%colors.length],
+      visible:true
+    });
   };
-<<<<<<< Updated upstream
-  find(".graph-in").onclick=()=>{zoom(1.4);emit();};
-  find(".graph-out").onclick=()=>{zoom(1/1.4);emit();};
-  find(".graph-reset").onclick=()=>{data.center=[0,0];data.units=40;draw();emit();};
-=======
+  find(".add-function").onclick=()=>{
+    insertFunction(data.rows.length,{expression:"",color:colors[data.rows.length%colors.length],visible:true});
+  };
+  find(".copy-equations").onclick=async()=>{
+    const expressions=[],parameters=new Set();
+    for(const [index,row] of data.rows.entries()){
+      const {fn}=compiled[index];
+      if(!row.visible||!fn)continue;
+      expressions.push(row.expression.trim());
+      for(const name of fn.variables)parameters.add(name);
+    }
+    const status=find(".copy-equations-status"),fallback=find(".copy-equations-fallback");
+    fallback.hidden=true;
+    if(!expressions.length){status.textContent="Show a valid equation to copy it.";return;}
+    const values=[...parameters].sort().map(name=>`${name} = ${data.parameters[name]}`);
+    const contents=[expressions.join("\n"),values.join("\n")].filter(Boolean).join("\n\n");
+    try{
+      await navigator.clipboard.writeText(contents);
+      status.textContent="Equations copied.";
+    }catch{
+      fallback.value=contents;
+      fallback.hidden=false;
+      fallback.focus();fallback.select();
+      status.textContent="Copy the selected text.";
+    }
+  };
   find(".graph-in").onclick=()=>{zoom(zoomStep);emit();};
   find(".graph-out").onclick=()=>{zoom(1/zoomStep);emit();};
   function resetAxes(){data.center=[0,0];data.units=40;draw();emit();}
@@ -356,37 +411,42 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
     find(".graph-keyboard-status").textContent=event.key==="Home"?"Axes reset. Center (0, 0).":`Graph center (${center}).`;
   };
   find(".graph-controls").ontoggle=()=>draw();
->>>>>>> Stashed changes
   const at=event=>{
     const rect=canvas.getBoundingClientRect();return [(event.clientX-rect.left)*1000/rect.width,(event.clientY-rect.top)*700/rect.height];
   };
-  canvas.addEventListener("wheel",event=>{
-    event.preventDefault();
-    const pixels=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?canvas.clientHeight:1);
-    if(!pixels)return;
-    zoom(Math.exp(Math.max(-2,Math.min(2,-pixels*0.0015))),...at(event));
-    emit();
-  },{passive:false});
+  const intersectionAt=([x,y])=>{
+    const [worldX,worldY]=toWorld(x,y);
+    const radius=14*1000/(canvas.clientWidth||1000);
+    return nearestGraphIntersection(equations(),{x:worldX,y:worldY},data.units,radius);
+  };
+  const coordinateReadout=find(".graph-readout");
+  function showCoordinates(x,y){
+    coordinateReadout.textContent=`(${x.toFixed(2)}, ${y.toFixed(2)})`;
+  }
+  const nearTap=event=>tap&&Math.hypot(event.clientX-tap.x,event.clientY-tap.y)<8;
+  canvas.onwheel=event=>{event.preventDefault();zoom(Math.exp(-event.deltaY*0.0015),at(event));emit();};
   canvas.onpointerdown=event=>{
     if(event.button!==0)return;
     setHover(null);event.preventDefault();pointers.set(event.pointerId,at(event));canvas.setPointerCapture(event.pointerId);drag=null;
+    tap=pointers.size===1&&event.pointerType==="touch"?{x:event.clientX,y:event.clientY}:null;
     if(pointers.size===1)drag={point:at(event),center:[...data.center]};
   };
   canvas.onpointermove=event=>{
     const next=at(event);
-    const world=toWorld(...next);find(".graph-readout").textContent=`(${world[0].toFixed(2)}, ${world[1].toFixed(2)})`;
+    showCoordinates(...toWorld(...next));
     if(!pointers.has(event.pointerId)){
       if(event.pointerType!=="touch"&&!event.buttons){
-        const radius=14*1000/(canvas.clientWidth||1000);
-        setHover(nearestGraphIntersection(equations(),{x:world[0],y:world[1]},data.units,radius));
+        setHover(intersectionAt(next));
       }
       return;
     }
+    if(nearTap(event))return;
+    tap=null;
     if(pointers.size===2){
-      const prior=[...pointers.values()],oldLength=Math.hypot(prior[0][0]-prior[1][0],prior[0][1]-prior[1][1]);
+      const prior=pointerMetrics();
       pointers.set(event.pointerId,next);
-      const current=[...pointers.values()],length=Math.hypot(current[0][0]-current[1][0],current[0][1]-current[1][1]);
-      if(oldLength>1)zoom(length/oldLength,(current[0][0]+current[1][0])/2,(current[0][1]+current[1][1])/2);
+      const current=pointerMetrics();
+      zoom(current.distance/prior.distance,[prior.x,prior.y],[current.x,current.y]);
     }else if(drag){
       data.center=[drag.center[0]-(next[0]-drag.point[0])/data.units,
         drag.center[1]+(next[1]-drag.point[1])/data.units];draw();
@@ -395,14 +455,26 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
   };
   const finish=event=>{
     if(!pointers.delete(event.pointerId))return;
+    const tapped=event.type==="pointerup"&&nearTap(event);
+    tap=null;
     drag=null;if(pointers.size===1)drag={point:[...pointers.values()][0],center:[...data.center]};
+    if(tapped){
+      const point=at(event);
+      const intersection=intersectionAt(point);
+      setHover(intersection);
+      showCoordinates(...(intersection?[intersection.x,intersection.y]:toWorld(...point)));
+      return;
+    }
     emit();
   };
-  canvas.onpointerleave=()=>setHover(null);
+  canvas.onpointerleave=event=>{if(event.pointerType!=="touch")setHover(null);};
   canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=finish;
   function restore(value){
     traceX=null;
     data=defaultState();
+    boldCurves.checked=data.boldCurves=value?.boldCurves===true;
+    axisNumbers.checked=data.axisNumbers=value?.axisNumbers!==false;
+    gridControl.checked=data.gridLines=value?.gridLines!==false;
     if(value && Array.isArray(value.rows)){
       data.rows=value.rows.slice(0,12).map((row,index)=>({
         expression:typeof row.expression==="string"?row.expression.slice(0,300):"",
@@ -415,11 +487,9 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
       }
     }
     find(".parameters").dataset.variables="unset";
-    fields();draw();
+    fields();draw();refreshTable();
   }
-  restore();
-  return {getState:()=>clone(data),restore,
-    snapshot:(camera=null)=>{
+  function snapshot(camera=null){
       const previousHover=hover;
       if(hover)draw();
       const previous=camera?{center:data.center,units:data.units}:null;
@@ -433,5 +503,15 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
       if(previous){data.center=previous.center;data.units=previous.units;draw();}
       if(previousHover)setHover(previousHover);
       return output;
-    }};
+  }
+  find(".graph-download").onclick=()=>{
+    const link=document.createElement("a");
+    link.href=snapshot().toDataURL("image/png");
+    link.download="paperdesk-graph.png";
+    document.body.append(link);
+    link.click();
+    link.remove();
+  };
+  restore();
+  return {getState:()=>clone(data),restore,snapshot};
 }
