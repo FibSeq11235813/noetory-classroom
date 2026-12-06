@@ -19,7 +19,7 @@ test('Render API tracks activity and protects per-student submission feedback',a
   const teacher=room.token;
   const {tools:defaults}=await req(path);
   assert.deepEqual(Object.keys(defaults).filter(key=>defaults[key]).sort(),
-   ['ellipse','eraser','highlighter','line','pen','pencil','rect']);
+   ['ellipse','eraser','highlighter','line','pan','pen','pencil','point','rect','select','text']);
 
   const student=await req(path+'/students',{method:'POST',status:201,body:{name:'Abbie'}});
   const other=await req(path+'/students',{method:'POST',status:201,body:{name:'Brian'}});

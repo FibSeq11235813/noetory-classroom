@@ -1,4 +1,6 @@
-# Paperdesk Classroom 0.8.11
+# Paperdesk Classroom 0.8.12
+
+See [RELEASE-0.8.12.md](RELEASE-0.8.12.md) for the updated student drawing defaults.
 
 See [RELEASE-0.8.11.md](RELEASE-0.8.11.md) for wheel-adjustable settings, a compact student desk, and a graph layout that keeps controls in view.
 
