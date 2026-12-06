@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Noetory Classroom</title><link rel="stylesheet" href="/classroom.css?sync=814"><script src="/vendor/pdf-lib.min.js"></script><script type="module" src="/classroom.mjs?sync=814"></script></head>
+<title>Noetory Classroom</title><link rel="stylesheet" href="/classroom.css?sync=815"><link rel="stylesheet" href="/instrument.css?sync=815"><script src="/vendor/pdf-lib.min.js"></script><script type="module" src="/classroom.mjs?sync=815"></script></head>
 <body>
 <header><a class="brand" href="/">Noetory<span> Classroom</span></a><span id="connection" role="status"></span></header>
 <main>
@@ -14,7 +14,7 @@
   </div>
   <button id="resume" hidden>Resume teaching</button>
   <a id="entrySwitch" class="entry-switch" hidden></a>
-  <template id="classroomAppearanceTemplate"><label class="classroom-appearance">Appearance <select><option value="paper">Paper &amp; ink</option><option value="blueprint">Blueprint</option></select></label></template>
+  <template id="classroomAppearanceTemplate"><label class="classroom-appearance">Appearance <select><option value="instrument">Instrument</option><option value="blueprint">Blueprint</option></select></label></template>
 </section>
 <section id="teacher" hidden>
   <div class="teacher-topbar unified-teacher-header">
@@ -28,18 +28,16 @@
   </div>
   <div class="teacher-layout">
     <section class="panel preview">
-      <div class="teacher-workbar"><div class="actions view-tabs"><button id="teacherSlideTab" aria-pressed="true">Slides</button><button id="teacherGraphTab" aria-pressed="false">Graph</button><details class="projection-options"><summary>Projection options</summary><div><button id="followClean" class="follow-clean" aria-pressed="true" title="Toggle whether the clean screen follows your current page, pan and zoom">Follow view: On</button><button id="adaptiveClean" aria-pressed="false" title="Expand the clean-screen frame for new annotations">Expand ink: Off</button></div></details></div>
+      <div class="teacher-workbar"><div class="actions view-tabs"><button id="teacherSlideTab" aria-pressed="true">Slides</button><button id="teacherGraphTab" aria-pressed="false">Graph</button><button type="button" class="toolbar-options-trigger" popovertarget="projectionOptions">Projection options</button><div id="projectionOptions" class="toolbar-popover" popover role="group" aria-label="Projection options"><button id="followClean" class="follow-clean" aria-pressed="true" title="Toggle whether the clean screen follows your current page, pan and zoom">Follow view: On</button><button id="adaptiveClean" aria-pressed="false" title="Expand the clean-screen frame for new annotations">Expand ink: Off</button></div></div>
         <div id="teacherPdfNav" class="pdf-navigation" role="toolbar" aria-label="PDF navigation and sharing">
           <label class="pdf-upload" title="Open PDF"><span id="uploadIcon"></span><span>Open PDF</span><input type="file" id="pdf" accept=".pdf,application/pdf"></label>
           <div class="page-navigation"><button id="prev" disabled>Previous page</button><output id="sourcePage">No PDF open</output><label class="page-jump-label"><span class="page-jump-prefix">Page</span> <input id="pageJump" type="number" inputmode="numeric" min="1" value="1" aria-label="Go to PDF page" aria-describedby="pageTotal" disabled> <span id="pageTotal"></span></label><span id="boardTemplateTitle" aria-hidden="true"></span><button id="next" disabled>Next page</button></div>
-          <div class="pdf-share-actions"><details id="pdfSlideTitleOptions"><summary>Page options</summary><div class="pdf-page-options"><label>Optional slide title <input id="pdfSlideTitle" maxlength="90"></label><button id="downloadPDF" disabled>Download annotated page</button><button id="downloadDeck" type="button" disabled>Download annotated deck</button></div></details><button id="reveal" class="primary" disabled>Reveal to class</button><button id="presentPage" disabled>Present this page</button><button id="openPresentation">Open clean screen</button></div>
+          <div class="pdf-share-actions"><button type="button" class="toolbar-options-trigger" popovertarget="pdfSlideTitleOptions">Page options</button><div id="pdfSlideTitleOptions" class="toolbar-popover" popover role="group" aria-label="Page options"><label>Optional slide title <input id="pdfSlideTitle" maxlength="90"></label><button id="downloadPDF" disabled>Download annotated page</button><button id="downloadDeck" type="button" disabled>Download annotated deck</button></div><button id="reveal" class="primary" disabled>Reveal to class</button><button id="presentPage" disabled>Present this page</button><button id="openPresentation">Open clean screen</button></div>
         </div>
         <div id="teacherGraphActions" class="actions graph-reveal-controls" role="group" aria-label="Share or present graph" hidden>
           <button id="revealGraph" class="primary">Reveal graph to class</button>
-          <details class="projection-options">
-            <summary>Graph options</summary>
-            <div id="teacherGraphOptions"><label>Optional slide title <input id="graphSlideTitle" maxlength="90"></label></div>
-          </details>
+          <button type="button" class="toolbar-options-trigger" popovertarget="teacherGraphOptions">Graph options</button>
+          <div id="teacherGraphOptions" class="toolbar-popover" popover role="group" aria-label="Graph options"><label>Optional slide title <input id="graphSlideTitle" maxlength="90"></label></div>
         </div>
       </div>
       <div id="teacherSlidePanel"><div id="teacherBoard"></div>

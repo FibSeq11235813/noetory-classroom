@@ -1,3 +1,4 @@
+import {installToolbarPopovers} from "./toolbar-popovers.mjs";
 import {installNumericWheel} from "./numeric-wheel.mjs";
 import {createAdaptiveFraming} from "./adaptive-frame.mjs";
 import {mountParticipation} from "./participation.mjs";
@@ -34,7 +35,7 @@ function setView(role,view){
   const graph=view==="Graph"&&(role!=="student"||sessionTools.graph);
   $(role+"GraphPanel").hidden=!graph;
   $(role+"SlidePanel").hidden=graph;
-  if(role==="teacher"){$("teacherPdfNav").hidden=graph;$("teacherGraphActions").hidden=!graph;teacherView=graph?"Graph":"Slide";if(followClean)requestAnimationFrame(()=>followActiveCanvas());}
+  if(role==="teacher"){$(graph?"pdfSlideTitleOptions":"teacherGraphOptions").hidePopover?.();$("teacherPdfNav").hidden=graph;$("teacherGraphActions").hidden=!graph;teacherView=graph?"Graph":"Slide";if(followClean)requestAnimationFrame(()=>followActiveCanvas());}
   $(role+"GraphTab").setAttribute("aria-pressed",String(graph));
   $(role+"SlideTab").setAttribute("aria-pressed",String(!graph));
   if(role==="student"){
@@ -230,7 +231,7 @@ for(const options of document.querySelectorAll("[data-classroom-options]")){
   appearanceControls.push(label.querySelector("select"));
 }
 function applyClassroomAppearance(value){
-  const appearance=value==="blueprint"?"blueprint":"paper";
+  const appearance=value==="blueprint"?"blueprint":"instrument";
   document.documentElement.dataset.appearance=appearance;
   for(const control of appearanceControls)control.value=appearance;
 }
@@ -279,7 +280,7 @@ async function teach(room) {
   revealedSlideSearch.value="";
   $("graphSlideTitle").value="";
   $("pdfSlideTitle").value="";
-  $("pdfSlideTitleOptions").open=false;
+  $("pdfSlideTitleOptions").hidePopover?.();
   resetSharedWorkFilters();
   $("revealed").replaceChildren();
   filterRevealedSlides();
@@ -676,10 +677,12 @@ $("pickerToggle").onclick=()=>{closeFlyouts();picker.open();};
 const focusExitButtons=[ $("teacherBoard").querySelector(".board-footer"), $("teacherGraph").querySelector(".graph-navigation") ].map((bar,index)=>{
   const exit=document.createElement("button");exit.type="button";exit.id=index?"restoreGraphWorkspace":"restoreWorkspace";exit.className="focus-exit";exit.textContent="Exit workspace focus";exit.hidden=true;exit.onclick=()=>focusWorkspace(false);bar.append(exit);return exit;
 });
-function focusWorkspace(on){document.body.classList.toggle('workspace-focus',on);$("focusWorkspace").setAttribute('aria-pressed',String(on));for(const exit of focusExitButtons)exit.hidden=!on;closeFlyouts();}
+const openToolbarPopover=()=>("popover" in HTMLElement.prototype?document.querySelector(".toolbar-popover:popover-open"):null);
+function focusWorkspace(on){if(on)openToolbarPopover()?.hidePopover();document.body.classList.toggle('workspace-focus',on);$("focusWorkspace").setAttribute('aria-pressed',String(on));for(const exit of focusExitButtons)exit.hidden=!on;closeFlyouts();}
 $("focusWorkspace").onclick=()=>focusWorkspace(true);
+installToolbarPopovers(document.querySelector(".teacher-workbar"));
 const toolbarMenus=[...document.querySelectorAll(
-  "details.projection-options,details.classroom-options,details.student-slide-actions,#pdfSlideTitleOptions"
+  "details.classroom-options,details.student-slide-actions"
 )];
 document.addEventListener("pointerdown",event=>{
   for(const menu of toolbarMenus){
@@ -687,7 +690,7 @@ document.addEventListener("pointerdown",event=>{
   }
 },true);
 window.addEventListener("keydown",event=>{
-  if(event.defaultPrevented||event.key!=="Escape"||document.querySelector("dialog[open]"))return;
+  if(event.defaultPrevented||event.key!=="Escape"||(document.querySelector("dialog[open]")||openToolbarPopover()))return;
   const menu=toolbarMenus.find(item=>item.open&&item.contains(document.activeElement));
   if(menu){
     event.preventDefault();
@@ -724,7 +727,7 @@ $("prev").setAttribute("aria-keyshortcuts","PageUp");
 $("next").setAttribute("aria-keyshortcuts","PageDown");
 window.addEventListener("keydown",event=>{
   if(event.defaultPrevented||event.repeat||event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
-  if(state.role!=="teacher"||teacherView!=="Slide"||document.querySelector("dialog[open]"))return;
+  if(state.role!=="teacher"||teacherView!=="Slide"||(document.querySelector("dialog[open]")||openToolbarPopover()))return;
   if(event.target instanceof Element&&event.target.closest("input,textarea,select,[contenteditable]"))return;
   if(event.key!=="PageUp"&&event.key!=="PageDown")return;
   const control=$(event.key==="PageUp"?"prev":"next");
@@ -747,7 +750,7 @@ $("reveal").onclick=async()=>{
     if(title.value===enteredTitle){
       title.value="";
       const options=$("pdfSlideTitleOptions");
-      if(!options.contains(document.activeElement))options.open=false;
+      if(!options.contains(document.activeElement))options.hidePopover?.();
     }
     $("connection").textContent="Native PDF page "+page+" revealed";void refresh();
   }catch(error){notice(error.message);}
