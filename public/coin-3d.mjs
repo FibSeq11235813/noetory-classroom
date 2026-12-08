@@ -39,7 +39,7 @@ export function setCoinResult(record,side){
  record.object.dataset.result=side;record.object.setAttribute('aria-label',record.spec[1]+': '+side);
  return side==='Heads'?'rotateX(0deg)':'rotateX(180deg)';
 }
-export function createCoinWidget(root,layer,activate){
+export function createCoinWidget(root,layer,activate,onClose=()=>{}){
  const controls=document.createElement('div');controls.className='coin-toolbar actions';controls.hidden=true;
  controls.innerHTML='<strong>Coins</strong><label>Currency <select name="currency"></select></label><label>Design / denomination <select name="denomination"></select></label><label>Size <input name="size" type="range" min="60" max="180" step="10" value="110"></label><label>How many <input name="count" type="number" min="1" max="12" value="1"></label><button class="primary" data-flip>Flip coins</button><button data-heads>Show heads</button><button data-tails>Show tails</button><button data-close>Hide coins</button><small class="coin-design-info"></small><a class="coin-source-link" target="_blank" rel="noopener noreferrer">Coin details / source</a><output aria-live="polite"></output>';
  root.querySelector('.board-tools').append(controls);
@@ -87,6 +87,6 @@ export function createCoinWidget(root,layer,activate){
   if(busy)return;for(const record of records){record.solid.style.transform=setCoinResult(record,side);record.object.setAttribute('aria-label',side+'. Click to flip; drag to move.');}output.textContent=side;
  };
  choices();currency.onchange=()=>{choices();rebuild();};denomination.onchange=count.onchange=rebuild;size.oninput=rebuild;
- controls.querySelector('[data-flip]').onclick=()=>void flip();controls.querySelector('[data-close]').onclick=()=>{controls.hidden=stage.hidden=true;};
+ controls.querySelector('[data-flip]').onclick=()=>void flip();controls.querySelector('[data-close]').onclick=()=>{controls.hidden=stage.hidden=true;onClose();};
  return {open:()=>{select();if(!records.length)rebuild();},hideControls:()=>{controls.hidden=true;},setEnabled:value=>{enabled=value;if(!enabled)controls.hidden=stage.hidden=true;}};
 }

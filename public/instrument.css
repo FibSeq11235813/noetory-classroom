@@ -133,6 +133,13 @@ a.brand::before,.teacher-brand::before{
   font-family:var(--readout);
   font-variant-numeric:tabular-nums;
 }
+#pageJump,.class-timer-display output{
+  text-align:center;
+  line-height:1.25;
+}
+#pageTotal,.student-slide-navigation select{
+  font-variant-numeric:tabular-nums;
+}
 .unified-teacher-header #copyClassCode{background:transparent;border:0}
 #roomCode{
   color:var(--signal);background:#0d1923;
@@ -193,7 +200,7 @@ a.brand::before,.teacher-brand::before{
   box-shadow:0 12px 25px #101d3852;
   font-size:.8rem;white-space:normal;overflow:auto;overscroll-behavior:contain;
 }
-.toolbar-popover:popover-open{display:grid;gap:.35rem}
+.toolbar-popover:popover-open{display:grid;gap:.45rem}
 .toolbar-popover label{display:grid;gap:.25rem}
 .toolbar-popover button{text-align:start}
 
@@ -206,3 +213,56 @@ a.brand::before,.teacher-brand::before{
   font-size:11px;white-space:nowrap;
 }
 .page-guides select{padding:.25rem .3rem}
+
+:is(dialog,.toolbar-popover,.ink-group-options) :is(button,select,input:not([type=checkbox],[type=radio])){
+  min-block-size:var(--menu-control-height,32px);
+}
+:is(dialog,.toolbar-popover,.ink-group-options) :is(button,input,select,textarea,summary):focus-visible{
+  outline:2px solid var(--accent);
+  outline-offset:2px;
+}
+.ink-group-options:popover-open{gap:.45rem}
+@media (pointer:coarse){
+  :is(dialog,.toolbar-popover,.ink-group-options){--menu-control-height:44px}
+}
+
+:root:not([data-appearance=blueprint]) .tool-rail .icon-button:not(:disabled,[aria-pressed=true],[aria-expanded=true],.ink-group-active){
+  background:#2b3c49;
+  border-color:#638096;
+  color:#fff;
+}
+:root:not([data-appearance=blueprint]) .tool-rail .icon-button:not(:disabled,[aria-pressed=true],[aria-expanded=true],.ink-group-active):hover{
+  background:#465e70;
+}
+
+:root[data-appearance=blueprint] :is(#teacherBoard,#studentBoard) .native-viewport{
+  --grid-fine:transparent;
+  --grid-major:#234f761c;
+}
+
+.view-tabs button:focus-visible{outline:2px solid var(--accent,#185e82);outline-offset:2px}
+
+:root[data-appearance=blueprint] .whiteboard-workspace :is(.tool-rail,.board-footer) .icon-button:disabled{background:var(--rail);color:#a1b8ca;border-color:#7795ac;border-style:dashed;opacity:.7}
+
+:root:not([data-appearance=blueprint]) :is(.teacher-workbar,#teacher .pdf-navigation,#student .student-workbar){border-color:#cfd8df}
+:root:not([data-appearance=blueprint]) :is(#teacher .teacher-workbar .view-tabs,.page-navigation){border-inline-end-color:#cfd8df}
+
+#classPanel .live-monitor-panel>.heading,#sharedPanel>.panel>h2{position:sticky;inset-block-start:0;z-index:1;background:var(--panel);padding-block:.3rem}
+
+@media(max-width:600px){.student-slide-navigation{max-inline-size:min(100%,16rem)}#student #workTitle{min-inline-size:0;max-inline-size:min(100%,16rem);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+
+:root[data-appearance=blueprint] .graph-navigation button:not(:disabled,[aria-pressed=true]){color:#142e4a;background:#f4faff;border-color:#698bad}
+
+.teacher-workbar{--scroll-surface:var(--metal);--scroll-edge:#17222b45}
+:is(#teacherBoard,#studentBoard) .board-footer{--scroll-surface:var(--rail);--scroll-edge:#9ee7fa80}
+:is(.teacher-workbar,#teacherBoard .board-footer,#studentBoard .board-footer){
+  background-image:
+    linear-gradient(to right,var(--scroll-surface),transparent),
+    linear-gradient(to left,var(--scroll-surface),transparent),
+    linear-gradient(to right,var(--scroll-edge),transparent),
+    linear-gradient(to left,var(--scroll-edge),transparent);
+  background-position:left center,right center,left center,right center;
+  background-size:18px 100%,18px 100%,10px 100%,10px 100%;
+  background-repeat:no-repeat;
+  background-attachment:local,local,scroll,scroll;
+}

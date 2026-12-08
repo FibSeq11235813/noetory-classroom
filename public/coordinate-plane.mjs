@@ -6,19 +6,20 @@ export function validCoordinatePlane(mark){
     mark.plane&&['xSpacing','ySpacing','xStep','yStep'].every(key=>Number.isFinite(mark.plane[key])&&mark.plane[key]>0&&mark.plane[key]<=10000)&&
     (mark.plane.labelScale===undefined||Number.isFinite(mark.plane.labelScale)&&mark.plane.labelScale>=.1&&mark.plane.labelScale<=10)&&
     (mark.plane.snapDivisions===undefined||[1,2,4].includes(mark.plane.snapDivisions))&&
+    ['xLabels','yLabels'].every(key=>mark.plane[key]===undefined||typeof mark.plane[key]==='boolean')&&
     typeof mark.plane.grid==='boolean'&&typeof mark.plane.labels==='boolean'&&/^#[0-9a-f]{6}$/i.test(mark.color);
 }
 
-export function nearestPlaneLattice(at,{points:[origin,min,max],plane}){
+export function nearestPlaneLattice(at,{points:[origin,min,max],plane},integerCoordinates=false){
   if(at.x<min.x||at.x>max.x||at.y<min.y||at.y>max.y)return null;
   const divisions=plane.snapDivisions??planeDefaults.snapDivisions;
-  const nearest=(axis,spacing)=>{
-    const step=spacing/divisions,offset=origin[axis];
+  const nearest=(axis,spacing,interval)=>{
+    const step=integerCoordinates?spacing/interval:spacing/divisions,offset=origin[axis];
     const first=Math.ceil((min[axis]-offset)/step),last=Math.floor((max[axis]-offset)/step);
     const index=Math.max(first,Math.min(last,Math.round((at[axis]-offset)/step)));
     return offset+index*step;
   };
-  return {x:nearest('x',plane.xSpacing),y:nearest('y',plane.ySpacing)};
+  return {x:nearest('x',plane.xSpacing,plane.xStep),y:nearest('y',plane.ySpacing,plane.yStep)};
 }
 
 export function planeHandles({points:[origin,min,max]}){
@@ -44,7 +45,7 @@ export function planeBounds({points:[,min,max],plane}){
 }
 
 export function paintCoordinatePlane(ctx,mark){
-  const [origin,min,max]=mark.points,{xSpacing,ySpacing,xStep,yStep,grid,labels,labelScale=1}=mark.plane;
+  const [origin,min,max]=mark.points,{xSpacing,ySpacing,xStep,yStep,grid,labels,xLabels=labels,yLabels=labels,labelScale=1}=mark.plane;
   ctx.save();
   ctx.strokeStyle=ctx.fillStyle=mark.color;
   ctx.lineCap='round';ctx.lineJoin='round';
@@ -66,7 +67,7 @@ export function paintCoordinatePlane(ctx,mark){
       };
       if(grid){ctx.globalAlpha=mark.opacity*.18;ctx.lineWidth=.7;line(min[cross],max[cross]);}
       ctx.globalAlpha=mark.opacity;ctx.lineWidth=1;line(baseline-3*labelScale,baseline+3*labelScale);
-      if(labels&&(horizontal?i%(stride*Math.ceil(24*labelScale/(spacing*stride)))===0:true)){
+      if((horizontal?xLabels:yLabels)&&(horizontal?i%(stride*Math.ceil(24*labelScale/(spacing*stride)))===0:true)){
         const value=Number(((horizontal?i:-i)*step).toPrecision(6));
         ctx.textAlign=horizontal?'center':'right';ctx.textBaseline=horizontal?'top':'middle';
         ctx.fillText(String(value),horizontal?position:baseline-6*labelScale,horizontal?baseline+6*labelScale:position,38*labelScale);
@@ -84,7 +85,7 @@ export function paintCoordinatePlane(ctx,mark){
     ctx.moveTo(x-dx+dy*.55,y-dy-dx*.55);ctx.lineTo(x,y);ctx.lineTo(x-dx-dy*.55,y-dy+dx*.55);
   }
   ctx.stroke();
-  if(labels){ctx.textAlign='right';ctx.textBaseline='top';ctx.fillText('0',origin.x-5*labelScale,origin.y+5*labelScale);}
+  if(xLabels||yLabels){ctx.textAlign='right';ctx.textBaseline='top';ctx.fillText('0',origin.x-5*labelScale,origin.y+5*labelScale);}
   ctx.restore();
 }
 

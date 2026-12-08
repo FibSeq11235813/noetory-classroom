@@ -2,12 +2,14 @@ import {compileGraphEquation,nearestGraphIntersection,paintIntersection} from ".
 import {mountGraphTable} from "./graph-table.mjs";
 import {touchMetrics} from "./touch-navigation.mjs";
 const colors=["#205db2","#c43459","#13816b","#9851b3","#d87818","#243b53"];
-const zoomStep=1.4;
+const zoomStep=1.4,defaultZoomUnits=40;
+const firstQuadrant={center:[6.5,4.5],units:70};
 const keyboardPan=new Map([["ArrowLeft",[-1,0]],["ArrowRight",[1,0]],["ArrowUp",[0,1]],["ArrowDown",[0,-1]]]);
+const curvePatterns={solid:[],dashed:[12,8],dotted:[2,6]};
 const defaultState=()=>({rows:[{expression:"y=x^2",color:colors[0],visible:true},
-  {expression:"y=2x+1",color:colors[1],visible:true}],parameters:{},center:[0,0],units:40,boldCurves:false,axisNumbers:true,gridLines:true});
+  {expression:"y=2x+1",color:colors[1],visible:true}],parameters:{},center:[0,0],units:defaultZoomUnits,boldCurves:false,axisNumbers:true,gridLines:true});
 const clone=value=>JSON.parse(JSON.stringify(value));
-export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
+export function createGraph(root,{onChange=()=>{},onPreview=()=>{},downloadTitle=()=>""}={}){
   root.innerHTML=`
     <div class="graph-layout"><details class="graph-controls" ${matchMedia("(min-width: 1001px)").matches?"open":""}>
       <summary class="graph-function-summary">Functions</summary><p class="graph-help">Enter y=f(x), a vertical line like x=4, or a linear equation like 3x+4y=3. Use ^ for powers, pi, sqrt(x), sin(x), or parameters like a*x^2+b. Trig uses radians.</p>
@@ -15,13 +17,15 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
         <button class="add-function" type="button">+ Add function</button>
         <button class="toggle-functions" type="button">Hide all functions</button>
         <button class="copy-equations" type="button">Copy equations</button>
+        <button class="download-equations" type="button">Download equations (.txt)</button>
       </div>
       <form class="graph-position-fields graph-examples">
         <label>Example <select class="graph-example">
           <option value="y=x">Linear</option>
           <option value="y=x^2">Quadratic</option>
           <option value="y=abs(x)">Absolute value</option>
-          <option value="y=1/x">Reciprocal</option>
+          <option value="y=sqrt(x)">Square root (x ≥ 0)</option>
+          <option value="y=1/x">Reciprocal (x ≠ 0)</option>
           <option value="y=sin(x)">Sine</option>
           <option value="x=4">Vertical line</option>
         </select></label>
@@ -39,13 +43,14 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
         <form class="graph-position-fields">
           <label>x <input class="graph-position-x" type="number" aria-label="Center x" step="any" min="-100000000" max="100000000" required></label>
           <label>y <input class="graph-position-y" type="number" aria-label="Center y" step="any" min="-100000000" max="100000000" required></label>
+          <p class="graph-visible-range"></p>
           <label>Width in units <input class="graph-position-width" type="number" step="any" min="0.01" max="50000" placeholder="Current"></label>
           <button type="submit">Apply view</button>
-          <button class="graph-center-origin" type="button">Center on origin</button>
+          <button class="graph-center-origin" type="button">Center on origin</button><button class="graph-reset-zoom" type="button">Reset zoom</button><button class="graph-unit-grid" type="button">Origin and unit grid</button><button class="graph-first-quadrant" type="button">First quadrant</button><button class="graph-restore-view" type="button" disabled>Restore previous view</button>
         </form>
       </details>
       <div class="parameters"></div><button class="reset-parameters" type="button" hidden>Reset parameters</button><p class="graph-help graph-input-help">Drag or use the arrow keys on the graph to pan. Scroll, pinch, or press + or − to zoom. Press Home to reset the axes. Tap to read coordinates, or hover near an intersection to locate it.</p>
-    </details><div class="graph-plot"><div class="actions graph-navigation"><button class="graph-out" aria-label="Zoom graph out">−</button><button class="graph-in" aria-label="Zoom graph in">+</button><button class="graph-reset">Reset axes</button><button class="graph-table-toggle" type="button" aria-expanded="false">Table of values</button><button class="graph-download" type="button">Download PNG</button><output class="graph-readout" aria-live="off"></output></div>
+    </details><div class="graph-plot"><div class="actions graph-navigation"><button class="graph-out" aria-label="Zoom graph out">−</button><button class="graph-in" aria-label="Zoom graph in">+</button><button class="graph-reset">Reset axes</button><button class="graph-toggle-labels" type="button" aria-pressed="true">Axis numbers</button><button class="graph-table-toggle" type="button" aria-expanded="false">Table of values</button><button class="graph-download" type="button">Download PNG</button><span class="graph-trace-readout" hidden></span><button class="graph-clear-trace" type="button" hidden>Clear trace</button><output class="graph-readout" aria-live="off"></output></div>
     <section class="graph-table-panel" aria-label="Table of values" hidden>
       <details class="graph-table-options">
         <summary>Table options</summary>
@@ -53,13 +58,16 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
           <label>Starting x <input class="graph-table-start" type="number" step="any" value="-3"></label>
           <label>Step <input class="graph-table-step" type="number" step="any" value="1"></label>
           <label>Rows <select class="graph-table-count"><option>3</option><option selected>7</option><option>11</option><option>21</option></select></label>
+          <button class="graph-table-center-zero" type="button">Center at x = 0</button>
           <button class="graph-table-copy" type="button" disabled>Copy table</button>
+          <button class="graph-table-copy-row" type="button" disabled>Copy traced row</button>
           <button class="graph-table-download" type="button" disabled>Download CSV</button>
         </div>
       </details>
       <p class="graph-table-status" role="status"></p>
       <p class="graph-table-status graph-table-copy-status" role="status"></p>
-      <div class="graph-table-scroll" tabindex="0" role="region" aria-label="Function values">
+      <p class="graph-trace-hint" hidden>Use <kbd>↑</kbd> and <kbd>↓</kbd> to move between x-values. Press <kbd>Enter</kbd> or <kbd>Space</kbd> to toggle the trace.</p>
+    <div class="graph-table-scroll" tabindex="0" role="region" aria-label="Function values">
         <table aria-label="Values for visible y-functions"><thead></thead><tbody></tbody></table>
       </div>
     </section>
@@ -68,6 +76,16 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
   const find=selector=>root.querySelector(selector);
   const canvas=find("canvas"),ctx=canvas.getContext("2d");
   const gridControl=find(".graph-grid"),boldCurves=find(".graph-bold-curves"),axisNumbers=find(".graph-axis-numbers");
+  const unitGridPreset=find(".graph-unit-grid"),quadrantPreset=find(".graph-first-quadrant");
+  function syncViewportPresets(){
+    const [x,y]=data.center;
+    const matchesGrid=x===0&&y===0&&data.units===defaultZoomUnits&&data.gridLines&&data.axisNumbers;
+    const matchesQuadrant=x===firstQuadrant.center[0]&&y===firstQuadrant.center[1]&&data.units===firstQuadrant.units;
+    for(const [preset,active] of [[unitGridPreset,matchesGrid],[quadrantPreset,matchesQuadrant]]){
+      if(active)preset.setAttribute("aria-current","true");
+      else preset.removeAttribute("aria-current");
+    }
+  }
   let data=defaultState(), compiled=[],drag=null,tap=null,hover=null,frame;
   const pointers=new Map();
   const pointerMetrics=()=>touchMetrics(Array.from(pointers.values(),([x,y])=>({x,y})));
@@ -80,17 +98,24 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
     canvas.setAttribute("aria-describedby",help.id);
   }
   let traceX=null;
+  const traceReadout=find(".graph-trace-readout"),clearTrace=find(".graph-clear-trace");
   const refreshTable=mountGraphTable(tablePanel,()=>compiled.flatMap(({fn,vertical},index)=>{
     const row=data.rows[index];
     if(!fn||vertical||!row.visible)return [];
     const parameters=Object.fromEntries(fn.variables.map(name=>[name,data.parameters[name]]));
-    return [{expression:row.expression,color:row.color,parameters,evaluate:x=>fn.evaluate(x,parameters)}];
+    return [{expression:row.expression,color:row.color,pattern:row.pattern||"solid",parameters,evaluate:x=>fn.evaluate(x,parameters)}];
   }),{getTrace:()=>traceX,setTrace:x=>{traceX=x;draw();}});
   tableToggle.onclick=()=>{
     tablePanel.hidden=!tablePanel.hidden;
     tableToggle.setAttribute("aria-expanded",String(!tablePanel.hidden));
     if(tablePanel.hidden&&traceX!==null){traceX=null;draw();}
     refreshTable();
+  };
+  clearTrace.onclick=()=>{
+    traceX=null;
+    draw();
+    refreshTable();
+    tableToggle.focus({preventScroll:true});
   };
   const emit=()=>{refreshTable();onChange(clone(data));};
   const defaultParameter=name=>name==="a"?1:0;
@@ -137,12 +162,20 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
     updateFunctionVisibilityControl();
     find(".equations").replaceChildren(...data.rows.map((row,index)=>{
       const group=document.createElement("div");group.className="equation";
+      group.dataset.curveIndex=index;
+      group.onfocusin=group.onfocusout=schedule;
       const visible=document.createElement("input");visible.type="checkbox";visible.checked=row.visible;
       visible.setAttribute("aria-label","Show function "+(index+1));
       visible.onchange=()=>{row.visible=visible.checked;updateFunctionVisibilityControl();draw();emit();};
       const color=document.createElement("input");color.type="color";color.value=row.color;
       color.setAttribute("aria-label","Function "+(index+1)+" color");
       color.oninput=()=>{row.color=color.value;draw();emit();};
+      const pattern=document.createElement("select");
+      pattern.className="curve-pattern";
+      pattern.setAttribute("aria-label","Function "+(index+1)+" line pattern");
+      pattern.append(new Option("Solid","solid"),new Option("Dash","dashed"),new Option("Dot","dotted"));
+      pattern.value=row.pattern||"solid";
+      pattern.onchange=()=>{row.pattern=pattern.value;draw();emit();};
       const input=document.createElement("input");input.type="text";input.value=row.expression;input.maxLength=300;
       input.spellcheck=false;input.setAttribute("aria-label","Function "+(index+1));
       const duplicate=document.createElement("button");
@@ -155,7 +188,12 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
         insertFunction(index+1,{...row,color:nextColor});
       };
       const remove=document.createElement("button");remove.textContent="×";remove.setAttribute("aria-label","Remove function "+(index+1));
-      remove.onclick=()=>{data.rows.splice(index,1);fields();draw();emit();};
+      remove.onclick=()=>{
+        data.rows.splice(index,1);
+        fields();draw();emit();
+        const next=find(".equations").children[Math.min(index,data.rows.length-1)];
+        (next?.querySelector('input[type="text"]')||find(".add-function")).focus();
+      };
       const error=document.createElement("p");error.className="equation-error";error.setAttribute("role","status");
       error.textContent=compiled[index].error||"";
       input.oninput=()=>{
@@ -163,17 +201,19 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
         error.textContent=compiled[index].error||"";
         parameterFields();schedule();emit();
       };
-      group.append(visible,color,input,duplicate,remove,error);return group;
+      group.append(visible,input,color,pattern,duplicate,remove,error);return group;
     }));
     parameterFields(vars);
   }
   function parameterFields(vars=prepare()){
     const panel=find(".parameters");
     find(".reset-parameters").hidden=!vars.length;
-    const key=vars.join(",");
+    const equationUses=vars.map(name=>[name,compiled.flatMap(({fn},index)=>
+      fn?.variables.includes(name)?[index+1]:[])]);
+    const key=JSON.stringify(equationUses);
     if(panel.dataset.variables===key)return;
     panel.dataset.variables=key;panel.replaceChildren();
-    for(const name of vars){
+    for(const [name,equations] of equationUses){
       const row=document.createElement("div");row.className="parameter";
       const heading=document.createElement("span");heading.textContent=name+" = ";
       const number=document.createElement("input");number.type="number";number.step="any";number.value=data.parameters[name];
@@ -215,7 +255,10 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
         syncSlider();
       };
       syncSlider();
-      row.append(heading,range,number,reset);panel.append(row);
+      const usage=document.createElement("small");
+      usage.className="parameter-equations";
+      usage.textContent=`Used by ${equations.length===1?"equation":"equations"} ${equations.join(", ")}`;
+      row.append(heading,range,number,reset,usage);panel.append(row);
     }
   }
   const toWorld=(px,py)=>[data.center[0]+(px-500)/data.units,data.center[1]-(py-350)/data.units];
@@ -238,10 +281,12 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
     hover=next;draw(true);
   }
   function draw(showHover=false){
+    syncViewportPresets();
     if(!showHover)hover=null;
     ctx.clearRect(0,0,1000,700);ctx.fillStyle="#fff";ctx.fillRect(0,0,1000,700);
     const left=toWorld(0,0)[0],right=toWorld(1000,0)[0];
     const bottom=toWorld(0,700)[1],top=toWorld(0,0)[1];
+    updateVisibleRange(left,right,bottom,top);
     const raw=65/data.units,power=10**Math.floor(Math.log10(raw)),ratio=raw/power;
     const step=(ratio<2?1:ratio<5?2:5)*power;
     const sx=x=>500+(x-data.center[0])*data.units,sy=y=>350-(y-data.center[1])*data.units;
@@ -265,10 +310,12 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
     ctx.beginPath();ctx.moveTo(sx(0),0);ctx.lineTo(sx(0),700);ctx.moveTo(0,sy(0));ctx.lineTo(1000,sy(0));ctx.stroke();
     ctx.fillStyle="#263d58";ctx.fillText("x",981,Math.min(680,Math.max(18,sy(0)-8)));
     ctx.fillText("y",Math.min(977,Math.max(8,sx(0)+9)),17);
+    const focusedCurve=find(".equation:focus-within")?.dataset.curveIndex;
     for(const [index,row] of data.rows.entries()){
       const {fn,vertical}=compiled[index];
       if(!row.visible || !fn)continue;
-      ctx.strokeStyle=row.color;ctx.lineWidth=data.boldCurves?4.5:2.6;ctx.beginPath();
+      ctx.strokeStyle=row.color;ctx.lineWidth=(data.boldCurves?4.5:2.6)+(focusedCurve===String(index)?2:0);
+      ctx.setLineDash(curvePatterns[row.pattern]||curvePatterns.solid);ctx.beginPath();
       if(vertical){
         const x=sx(fn.evaluate(0,data.parameters));
         if(Number.isFinite(x)&&x>=0&&x<=1000){ctx.moveTo(x,0);ctx.lineTo(x,700);ctx.stroke();}
@@ -295,19 +342,34 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
       for(let px=2;px<=1000;px+=2){const next=sample(px);segment(px-2,y,px,next);y=next;}
       ctx.stroke();
     }
-    if(traceX!==null&&traceX>=left&&traceX<=right){
-      const px=sx(traceX);
-      ctx.strokeStyle="#627488";ctx.lineWidth=1;
-      ctx.beginPath();ctx.moveTo(px,0);ctx.lineTo(px,700);ctx.stroke();
+    ctx.setLineDash([]);
+    const labelsPressed=String(data.axisNumbers);
+    if(toggleLabels.getAttribute("aria-pressed")!==labelsPressed)toggleLabels.setAttribute("aria-pressed",labelsPressed);
+    clearTrace.hidden=traceReadout.hidden=traceX===null||tablePanel.hidden;
+    if(traceX!==null){
+      const px=sx(traceX),xVisible=traceX>=left&&traceX<=right;
+      let defined=0,visible=0;
+      const undefinedEquations=[];
+      if(xVisible){
+        ctx.strokeStyle="#627488";ctx.lineWidth=1;
+        ctx.beginPath();ctx.moveTo(px,0);ctx.lineTo(px,700);ctx.stroke();
+      }
       for(const [index,{fn,vertical}] of compiled.entries()){
         const row=data.rows[index];
         if(!row.visible||!fn||vertical)continue;
         const y=fn.evaluate(traceX,data.parameters);
-        if(!Number.isFinite(y)||y<bottom||y>top)continue;
+        if(!Number.isFinite(y)){undefinedEquations.push(index+1);continue;}
+        defined++;
+        if(!xVisible||y<bottom||y>top)continue;
+        visible++;
         ctx.beginPath();ctx.arc(px,sy(y),5,0,Math.PI*2);
         ctx.fillStyle=row.color;ctx.fill();
         ctx.lineWidth=1.4;ctx.strokeStyle="#fff";ctx.stroke();
       }
+      const stateLabel=!defined?" · Undefined for visible functions":!visible?" · Outside plot view":"";
+      const gaps=undefinedEquations.length?` · Undefined: function ${undefinedEquations.join(", ")}`:"";
+      const traceLabel=`Trace x = ${Number(traceX.toPrecision(10))}${defined?stateLabel:undefinedEquations.length?"":stateLabel}${gaps}`;
+      if(traceReadout.textContent!==traceLabel)traceReadout.textContent=traceLabel;
     }
     if(showHover&&hover)paintIntersection(ctx,{x:sx(hover.x),y:sy(hover.y)},hover,canvas.clientWidth/1000||1,1000);
   }
@@ -322,7 +384,7 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
   find(".add-function").onclick=()=>{
     insertFunction(data.rows.length,{expression:"",color:colors[data.rows.length%colors.length],visible:true});
   };
-  find(".copy-equations").onclick=async()=>{
+  function equationText(){
     const expressions=[],parameters=new Set();
     for(const [index,row] of data.rows.entries()){
       const {fn}=compiled[index];
@@ -330,11 +392,29 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
       expressions.push(row.expression.trim());
       for(const name of fn.variables)parameters.add(name);
     }
-    const status=find(".copy-equations-status"),fallback=find(".copy-equations-fallback");
-    fallback.hidden=true;
-    if(!expressions.length){status.textContent="Show a valid equation to copy it.";return;}
     const values=[...parameters].sort().map(name=>`${name} = ${data.parameters[name]}`);
-    const contents=[expressions.join("\n"),values.join("\n")].filter(Boolean).join("\n\n");
+    return [expressions.join("\n"),values.join("\n")].filter(Boolean).join("\n\n");
+  }
+  const equationStatus=find(".copy-equations-status"),equationFallback=find(".copy-equations-fallback");
+  find(".download-equations").onclick=()=>{
+    const contents=equationText();
+    equationFallback.hidden=true;
+    if(!contents){equationStatus.textContent="Show a valid equation to download it.";return;}
+    const url=URL.createObjectURL(new Blob([contents,"\n"],{type:"text/plain;charset=utf-8"}));
+    const link=document.createElement("a");
+    link.href=url;
+    link.download="noetory-graph-equations.txt";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+    equationStatus.textContent="Equations exported.";
+  };
+  find(".copy-equations").onclick=async()=>{
+    const contents=equationText();
+    const status=equationStatus,fallback=equationFallback;
+    fallback.hidden=true;
+    if(!contents){status.textContent="Show a valid equation to copy it.";return;}
     try{
       await navigator.clipboard.writeText(contents);
       status.textContent="Equations copied.";
@@ -347,8 +427,40 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
   };
   find(".graph-in").onclick=()=>{zoom(zoomStep);emit();};
   find(".graph-out").onclick=()=>{zoom(1/zoomStep);emit();};
-  function resetAxes(){data.center=[0,0];data.units=40;draw();emit();}
+  function resetZoom(){
+    data.units=defaultZoomUnits;
+    draw();emit();
+  }
+  function resetAxes(){data.center=[0,0];resetZoom();}
+  find(".graph-reset-zoom").onclick=resetZoom;
   find(".graph-reset").onclick=resetAxes;
+  const restoreView=find(".graph-restore-view");
+  let previousPresetView=null;
+  function rememberPresetView(){
+    previousPresetView={center:[...data.center],units:data.units,gridLines:data.gridLines,axisNumbers:data.axisNumbers};
+    restoreView.disabled=false;
+  }
+  restoreView.onclick=()=>{
+    if(!previousPresetView)return;
+    Object.assign(data,previousPresetView);
+    gridControl.checked=data.gridLines;
+    axisNumbers.checked=data.axisNumbers;
+    previousPresetView=null;
+    restoreView.disabled=true;
+    draw();emit();
+  };
+  unitGridPreset.onclick=()=>{
+    rememberPresetView();
+    gridControl.checked=data.gridLines=true;
+    axisNumbers.checked=data.axisNumbers=true;
+    resetAxes();
+  };
+  quadrantPreset.onclick=()=>{
+    rememberPresetView();
+    data.units=firstQuadrant.units;
+    data.center=[...firstQuadrant.center];
+    draw();emit();
+  };
   find(".reset-parameters").onclick=()=>{
     data.parameters={};
     delete find(".parameters").dataset.variables;
@@ -356,10 +468,18 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
     draw();emit();
   };
   gridControl.onchange=()=>{data.gridLines=gridControl.checked;draw();emit();};
+  const toggleLabels=find(".graph-toggle-labels");
   axisNumbers.onchange=()=>{data.axisNumbers=axisNumbers.checked;draw();emit();};
+  toggleLabels.onclick=()=>{axisNumbers.checked=!data.axisNumbers;axisNumbers.onchange();};
   boldCurves.onchange=()=>{data.boldCurves=boldCurves.checked;draw();emit();};
   const position=find(".graph-position"),positionX=find(".graph-position-x"),positionY=find(".graph-position-y");
-  const positionWidth=find(".graph-position-width");
+  const positionWidth=find(".graph-position-width"),visibleRange=find(".graph-visible-range");
+  function updateVisibleRange(left=toWorld(0,0)[0],right=toWorld(1000,0)[0],bottom=toWorld(0,700)[1],top=toWorld(0,0)[1]){
+    if(!position.open)return;
+    const [xMin,xMax,yMin,yMax]=[left,right,bottom,top].map(value=>Number(value.toPrecision(6)));
+    const text=`x: ${xMin} to ${xMax} · y: ${yMin} to ${yMax}`;
+    if(visibleRange.textContent!==text)visibleRange.textContent=text;
+  }
   find(".graph-center-origin").onclick=()=>{
     data.center=[0,0];
     [positionX.value,positionY.value]=data.center;
@@ -369,6 +489,7 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
   };
   position.ontoggle=()=>{
     if(!position.open)return;
+    updateVisibleRange();
     [positionX.value,positionY.value]=data.center;
     positionWidth.value="";
   };
@@ -465,11 +586,17 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
       showCoordinates(...(intersection?[intersection.x,intersection.y]:toWorld(...point)));
       return;
     }
+    if(event.type==="pointerup"&&event.pointerType==="touch"&&!pointers.size){
+      const center=data.center.map(value=>Number(value.toPrecision(6))).join(", ");
+      find(".graph-readout").textContent=`Center (${center})`;
+    }
     emit();
   };
   canvas.onpointerleave=event=>{if(event.pointerType!=="touch")setHover(null);};
   canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=finish;
   function restore(value){
+    previousPresetView=null;
+    restoreView.disabled=true;
     traceX=null;
     data=defaultState();
     boldCurves.checked=data.boldCurves=value?.boldCurves===true;
@@ -478,7 +605,8 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
     if(value && Array.isArray(value.rows)){
       data.rows=value.rows.slice(0,12).map((row,index)=>({
         expression:typeof row.expression==="string"?row.expression.slice(0,300):"",
-        color:/^#[a-f0-9]{6}$/i.test(row.color)?row.color:colors[index%colors.length],visible:row.visible!==false
+        color:/^#[a-f0-9]{6}$/i.test(row.color)?row.color:colors[index%colors.length],visible:row.visible!==false,
+        pattern:Object.hasOwn(curvePatterns,row.pattern)?row.pattern:"solid"
       }));
       if(value.center?.length===2 && value.center.every(Number.isFinite))data.center=value.center.map(v=>Math.min(1e8,Math.max(-1e8,v)));
       if(Number.isFinite(value.units))data.units=Math.min(1e5,Math.max(.02,value.units));
@@ -496,9 +624,18 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
       if(camera){data.center=[...camera.center];data.units=camera.units;draw();}
       const output=document.createElement("canvas");output.width=1000;output.height=830;
       const paint=output.getContext("2d");paint.fillStyle="#fff";paint.fillRect(0,0,1000,830);paint.drawImage(canvas,0,0);
+      const activeRows=data.rows.filter((row,index)=>row.visible&&compiled[index]?.fn);
+      paint.font="600 14px system-ui";
+      paint.fillStyle="#263d58";
+      paint.fillText(`${activeRows.length} active equation${activeRows.length===1?"":"s"}`,16,722);
       paint.font="16px system-ui";
-      data.rows.filter(row=>row.visible).slice(0,12).forEach((row,index)=>{
-        paint.fillStyle=row.color;paint.fillText(row.expression,16+(index%3)*330,727+Math.floor(index/3)*23,315);
+      activeRows.slice(0,12).forEach((row,index)=>{
+        const x=16+(index%3)*330,y=745+Math.floor(index/3)*23;
+        paint.strokeStyle=paint.fillStyle=row.color;
+        paint.lineWidth=2.6;
+        paint.setLineDash(curvePatterns[row.pattern]||curvePatterns.solid);
+        paint.beginPath();paint.moveTo(x,y-5);paint.lineTo(x+24,y-5);paint.stroke();
+        paint.fillText(row.expression,x+31,y,284);
       });
       if(previous){data.center=previous.center;data.units=previous.units;draw();}
       if(previousHover)setHover(previousHover);
@@ -507,7 +644,8 @@ export function createGraph(root,{onChange=()=>{},onPreview=()=>{}}={}){
   find(".graph-download").onclick=()=>{
     const link=document.createElement("a");
     link.href=snapshot().toDataURL("image/png");
-    link.download="paperdesk-graph.png";
+    const title=downloadTitle();
+    link.download=title?`paperdesk-${title}-graph.png`:"paperdesk-graph.png";
     document.body.append(link);
     link.click();
     link.remove();

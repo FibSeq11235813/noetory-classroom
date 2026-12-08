@@ -1,18 +1,43 @@
-import {createClassTimer} from "./class-timer.mjs";
+import {normalizePageGuides} from "./page-guides.mjs";
+import {createClassTimer} from "./class-timer.mjs?sync=829";
 import {createPresentationTools} from "./presentation-tools.mjs?sync=81";
-import {createWhiteboard,loadPDF} from "./whiteboard.mjs?sync=816";
+import {createWhiteboard,loadPDF} from "./whiteboard.mjs?sync=828";
 const board=createWhiteboard(document.getElementById("presentationBoard"),{readOnly:true});
 const toolHost=document.createElement("div");document.body.append(toolHost);const tools=createPresentationTools(toolHost,guide=>board.setToolOverlay(guide));
 const timerHost=document.createElement("div");timerHost.className="clean-class-timer";document.body.append(timerHost);const classTimer=createClassTimer(timerHost);
 const name=location.hash.slice(1);
 if(!/^[a-f0-9]{32}$/.test(name))throw new Error("Open the clean screen from your teacher workspace.");
+const preview=new URLSearchParams(location.search).get("preview");
+if(preview)document.getElementById("fullscreen").hidden=true;
 const channel=new BroadcastChannel("paperdesk-present-"+name);
 let version=0,doc,pendingMarks=[],pendingCrop=null,pendingGuides="none",sourceKey=null,loading=false;
+const guideDescriptions={
+  none:"No page guides.",
+  grid:"Grid page guides.",
+  ruled:"Ruled page guides.",
+  "grid-strong":"Strong-contrast grid page guides.",
+  "ruled-strong":"Strong-contrast ruled page guides."
+};
+function applyPresentationGuides(){
+  const pattern=normalizePageGuides(pendingGuides);
+  board.setPageGuides(pattern);
+  document.getElementById("presentationGuideDescription").textContent=guideDescriptions[pattern];
+}
 channel.onmessage=async({data})=>{
+  if(data.preview&&data.preview!==preview)return;
+  if(data.type==="backdrop"){
+    document.body.classList.toggle("projection-black-backdrop",data.black===true);
+    document.body.classList.toggle("projection-warm-backdrop",data.backdrop==="warm");
+    return;
+  }
+  if(data.type==="blank"){
+    document.body.classList.toggle("projection-blank",data.blank===true);
+    return;
+  }
   if(data.type==="timer"){classTimer.sync(data.timer,data.serverTime);return;}
   if(data.type==="tools"){tools.update(data);if(data.children?.length||data.objects?.length||data.tree)document.getElementById("presentationWait").hidden=true;return;}
   if(data.type==="guides"){
-    if(data.sourceKey===sourceKey){pendingGuides=data.guides;if(!loading)board.setPageGuides(pendingGuides);}
+    if(data.sourceKey===sourceKey){pendingGuides=data.guides;if(!loading)applyPresentationGuides();}
     return;
   }
   if(data.type==="marks"||data.type==="viewport"){
@@ -37,10 +62,10 @@ channel.onmessage=async({data})=>{
     }
     if(current!==version){await nextDoc?.destroy();return;}
     const old=doc;doc=nextDoc;if(old)await old.destroy();
-    loading=false;board.setPageGuides(pendingGuides);board.setMarks(pendingMarks);board.setCrop(pendingCrop);document.title="Paperdesk · "+(data.label||"Clean presentation");document.getElementById("presentationBoard").setAttribute("aria-label",data.label||"Presented page");document.getElementById("presentationWait").hidden=true;board.fit();
+    loading=false;applyPresentationGuides();board.setMarks(pendingMarks);board.setCrop(pendingCrop);document.title="Paperdesk · "+(data.label||"Clean presentation");document.getElementById("presentationBoard").setAttribute("aria-label",data.label||"Presented page");document.getElementById("presentationWait").hidden=true;board.fit();
   }catch(error){if(current!==version)return;loading=false;console.error(error);document.getElementById("presentationWait").textContent="Could not render this page. Present it again from the teacher workspace.";}
 };
-channel.postMessage({type:"ready"});
+channel.postMessage({type:"ready",preview});
 document.getElementById("fullscreen").onclick=()=>document.documentElement.requestFullscreen();
 document.addEventListener("dblclick",()=>{if(!document.fullscreenElement)void document.documentElement.requestFullscreen();});
 window.addEventListener("pagehide",()=>{channel.close();void doc?.destroy();});

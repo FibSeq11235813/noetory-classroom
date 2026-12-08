@@ -11,12 +11,13 @@ export function createFloatingTools(root,{onWidgetSelected=()=>{},onPlaceText=()
  const launch=document.createElement('button');launch.className='widget-launch';launch.textContent='✦ Classroom tools';root.querySelector('.board-footer').append(launch);
  let policy=defaultToolPolicy(),serial=0,activeWidget=null;const windows=new Map(),bars=new Map();
  function activateWidget(key){activeWidget=key;onWidgetSelected();for(const [id,bar] of bars)bar.hidden=id!==key;dice.hideControls();coins.hideControls();}
- const dice=createDiceWidget(root,layer,()=>activateWidget('dice'));
- const coins=createCoinWidget(root,layer,()=>activateWidget('coin'));
+ const restoreLauncherFocus=()=>launch.focus();
+ const dice=createDiceWidget(root,layer,()=>activateWidget('dice'),restoreLauncherFocus);
+ const coins=createCoinWidget(root,layer,()=>activateWidget('coin'),restoreLauncherFocus);
  function panel(key,title){
   const box=document.createElement('section');box.className='floating-tool';box.dataset.widget=key;box.style.left=(12+serial%4*22)+'px';box.style.top=(12+serial++%4*22)+'px';box.style.zIndex=String(10+serial);
   const header=document.createElement('div');header.className='floating-tool-handle';
-  const heading=document.createElement('strong');heading.textContent=title;const close=document.createElement('button');close.textContent='×';close.setAttribute('aria-label','Close '+title);close.onclick=()=>{box.hidden=true;};
+  const heading=document.createElement('strong');heading.textContent=title;const close=document.createElement('button');close.textContent='×';close.setAttribute('aria-label','Close '+title);close.onclick=()=>{box.hidden=true;restoreLauncherFocus();};
   header.append(heading,close);const body=document.createElement('div');body.className='floating-tool-body';box.append(header,body);layer.append(box);
   box.addEventListener('pointerdown',()=>{box.style.zIndex=String(10+ ++serial);});
   header.addEventListener('pointerdown',event=>{

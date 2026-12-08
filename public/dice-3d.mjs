@@ -67,7 +67,7 @@ export function setDieResult(record,value){
  record.object.setAttribute('aria-label',`Die result: ${value} on d${record.faces}`);
  return faceRotation(record.model[index].normal,record.model[index].u,record.model[index].v);
 }
-export function createDiceWidget(root,layer,activate){
+export function createDiceWidget(root,layer,activate,onClose=()=>{}){
  const controls=document.createElement('div');controls.className='dice-toolbar actions';controls.hidden=true;
  controls.innerHTML='<strong>Dice</strong><label>Type <select name="type"><option value="6">d6 · Cube</option><option value="4">d4 · Tetrahedron</option><option value="8">d8 · Octahedron</option><option value="10">d10</option><option value="12">d12 · Dodecahedron</option><option value="20">d20 · Icosahedron</option><option value="100">d100 · Percentile</option><option value="custom">Custom faces</option></select></label><label class="custom-faces" hidden>Faces <input name="faces" type="number" min="2" max="1000" value="6"></label><label>How many <input name="count" type="number" min="1" max="20" value="1"></label><button class="primary" data-roll>Roll dice</button><button data-close>Hide dice</button><output aria-live="polite"></output>';
  root.querySelector('.board-tools').append(controls);
@@ -118,6 +118,6 @@ export function createDiceWidget(root,layer,activate){
   }finally{busy=false;for(const c of controls.querySelectorAll('input,select,button'))c.disabled=false;}
  }
  type.onchange=count.onchange=custom.onchange=()=>{if(!busy)rebuild();};roll.onclick=()=>void rollDice();
- controls.querySelector('[data-close]').onclick=()=>{stage.hidden=controls.hidden=true;};
+ controls.querySelector('[data-close]').onclick=()=>{stage.hidden=controls.hidden=true;onClose();};
  return {open:()=>{select();if(!solids.length)rebuild();},hideControls:()=>{controls.hidden=true;},setEnabled:value=>{enabled=value;if(!enabled)stage.hidden=controls.hidden=true;}};
 }

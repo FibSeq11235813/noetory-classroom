@@ -49,7 +49,7 @@ if(!db.prepare("PRAGMA table_info(slides)").all().some(column=>column.name==="pd
 if(!db.prepare("PRAGMA table_info(submissions)").all().some(column=>column.name==="work"))db.exec("ALTER TABLE submissions ADD COLUMN work TEXT");
 if(!db.prepare("PRAGMA table_info(rooms)").all().some(column=>column.name==="timer"))db.exec("ALTER TABLE rooms ADD COLUMN timer TEXT");
 if(!db.prepare("PRAGMA table_info(rooms)").all().some(column=>column.name==="tools"))db.exec("ALTER TABLE rooms ADD COLUMN tools TEXT");
-for(const [column,type] of [['participant_id','TEXT'],['rating','TEXT'],['comment','TEXT'],['feedback_time','INTEGER']])if(!db.prepare('PRAGMA table_info(submissions)').all().some(c=>c.name===column))db.exec(`ALTER TABLE submissions ADD COLUMN ${column} ${type}`);
+for(const [column,type] of [['participant_id','TEXT'],['rating','TEXT'],['comment','TEXT'],['feedback_time','INTEGER'],['original_share_time','INTEGER']])if(!db.prepare('PRAGMA table_info(submissions)').all().some(c=>c.name===column))db.exec(`ALTER TABLE submissions ADD COLUMN ${column} ${type}`);
 if(!db.prepare('PRAGMA table_info(students)').all().some(c=>c.name==='activity_kind'))db.exec("ALTER TABLE students ADD COLUMN activity_kind TEXT NOT NULL DEFAULT 'joined'");
 const shareCooldownMs=5000;
 db.exec("CREATE INDEX IF NOT EXISTS submission_student_slide_idx ON submissions(room,participant_id,slide,id DESC)");
@@ -60,13 +60,13 @@ const query=Object.fromEntries(Object.entries({
   slides:"SELECT id,label,graph,CASE WHEN pdf IS NOT NULL THEN 1 ELSE 0 END AS native FROM slides WHERE room=? ORDER BY id",
   addSlide:"INSERT INTO slides(room,label,image,graph,pdf) VALUES(?,?,?,?,?)",
   slide:"SELECT image,pdf FROM slides WHERE room=? AND id=?",
-  submissions:`SELECT s.id,s.slide,s.name,s.time,s.participant_id,s.rating,s.comment,s.feedback_time
+  submissions:`SELECT s.id,s.slide,s.name,s.time,s.participant_id,s.rating,s.comment,s.feedback_time,s.original_share_time
     FROM submissions s WHERE s.room=? AND (s.participant_id IS NULL OR s.id=(
       SELECT id FROM submissions WHERE room=s.room AND participant_id=s.participant_id AND slide=s.slide ORDER BY id DESC LIMIT 1
     )) ORDER BY s.time DESC,s.id DESC`,
   latestSubmission:"SELECT id,time FROM submissions WHERE room=? AND participant_id=? AND slide=? ORDER BY id DESC LIMIT 1",
   updateSubmission:"UPDATE submissions SET name=?,time=?,image=?,work=? WHERE id=?",
-  addSubmission:"INSERT INTO submissions(room,slide,name,time,image,work,participant_id) VALUES(?,?,?,?,?,?,?)",
+  addSubmission:"INSERT INTO submissions(room,slide,name,time,image,work,participant_id,original_share_time) VALUES(?,?,?,?,?,?,?,?)",
   submission:"SELECT image,slide,work FROM submissions WHERE room=? AND id=?",
   students:"SELECT id,name,joined,last_seen,last_activity,current_slide,work_version,activity_kind FROM students WHERE room=? ORDER BY joined",
   student:"SELECT * FROM students WHERE room=? AND id=?",
@@ -340,7 +340,7 @@ async function api(req,res,path) {
       query.updateSubmission.run(participant.name,time,image,work,previous.id);
       return send(res,200,{shared:true,updated:true,id:previous.id});
     }
-    const result=query.addSubmission.run(code,body.slide,participant.name,time,image,work,participant.id);
+    const result=query.addSubmission.run(code,body.slide,participant.name,time,image,work,participant.id,time);
     return send(res,201,{shared:true,updated:false,id:Number(result.lastInsertRowid)});
   }
   if(section==="submissions" && method==="PATCH" && id && !format){

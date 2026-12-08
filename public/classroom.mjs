@@ -7,11 +7,11 @@ import {createLiveViewport} from "./live-viewport.mjs";
 import {capturePresentationTools,watchPresentationTools} from "./presentation-tools.mjs?sync=81";
 import {TOOL_CATALOG,defaultToolPolicy,defaultStudentToolPolicy,studentToolPolicy} from "./tool-policy.mjs";
 import {savedPageCount,clearPDFAnnotations,choosePDFMemory} from "./pdf-memory.mjs";
-import {createClassTimer} from "./class-timer.mjs";
+import {createClassTimer} from "./class-timer.mjs?sync=830";
 import {icon,iconButton} from "./ui-icons.mjs";
 import {frameForPage,preferredSlideFrame,standardSlideFrame} from "./presentation-frame.mjs?sync=84";
-import {createGraph} from "./graph.mjs?sync=814";
-import {createWhiteboard,loadPDF,bytesToBase64} from "./whiteboard.mjs?sync=816";
+import {createGraph} from "./graph.mjs?sync=845";
+import {createWhiteboard,loadPDF,bytesToBase64} from "./whiteboard.mjs?sync=860";
 import {paintMark,loadMarkImages,saveAnnotation} from "./marks.mjs";
 let sessionTools=defaultStudentToolPolicy();
 const $=id=>document.getElementById(id);
@@ -25,25 +25,30 @@ const store={
   remove(key){try{localStorage.removeItem(key);}catch{/* The browser may block local storage. */}}
 };
 
-const teacherGraph=createGraph($("teacherGraph"),{onChange:value=>{store.set("paperdesk.graph.teacher",value);if(presentedKey==="graph")scheduleGraphPresentation();},onPreview:()=>{if(presentedKey==="graph"&&followClean)scheduleGraphPresentation();}});
+const teacherGraph=createGraph($("teacherGraph"),{downloadTitle:()=>downloadNamePart($("teacherTitle").textContent),onChange:value=>{store.set("paperdesk.graph.teacher",value);if(presentedKey==="graph")scheduleGraphPresentation();},onPreview:()=>{if(presentedKey==="graph"&&followClean)scheduleGraphPresentation();}});
 teacherGraph.restore(store.get("paperdesk.graph.teacher"));
-const studentGraph=createGraph($("studentGraph"),{onChange:value=>{
+const studentGraph=createGraph($("studentGraph"),{downloadTitle:()=>downloadNamePart($("studentTitle").textContent),onChange:value=>{
   if(state.current!==null)store.set(workKey()+".graph",value);
   markStudentWorkDirty(260);
 }});
 let studentView="Slide",teacherView="Slide",studentSlideNeedsFit=false;
+let studentViewStatusTimer;
 function setView(role,view){
   const graph=view==="Graph"&&(role!=="student"||sessionTools.graph);
   $(role+"GraphPanel").hidden=!graph;
   $(role+"SlidePanel").hidden=graph;
-  if(role==="teacher"){$(graph?"pdfSlideTitleOptions":"teacherGraphOptions").hidePopover?.();$("teacherPdfNav").hidden=graph;$("teacherGraphActions").hidden=!graph;teacherView=graph?"Graph":"Slide";if(followClean)requestAnimationFrame(()=>followActiveCanvas());}
+  if(role==="teacher"){$(graph?"pdfSlideTitleOptions":"teacherGraphOptions").hidePopover?.();$("teacherPdfNav").hidden=graph;$("teacherGraphActions").hidden=!graph;teacherView=graph?"Graph":"Slide";syncFollowButton();if(followClean)requestAnimationFrame(()=>followActiveCanvas());}
   $(role+"GraphTab").setAttribute("aria-pressed",String(graph));
   $(role+"SlideTab").setAttribute("aria-pressed",String(!graph&&(role!=="teacher"||!teacherBoardTitle)));
-  if(role==="teacher")$("teacherBoardTab").setAttribute("aria-pressed",String(!graph&&!!teacherBoardTitle));
+  if(role==="teacher"){
+    $("teacherBoardTab").setAttribute("aria-pressed",String(!graph&&!!teacherBoardTitle));
+    $("teacherGraphTab").title=graph?`Return to ${teacherBoardTitle?"Board":"Slides"}`:"Open Graph";
+  }
   if(role==="student"){
     if(state.role==="student")noteStudentActivity("navigating");
     studentView=graph?"Graph":"Slide";
-    $("downloadStudentWork").hidden=graph;
+    syncStudentShareLabel();
+    $("downloadStudentWork").hidden=$("toggleStudentScratch").hidden=graph;
     if(!graph&&studentSlideNeedsFit){
       const slide=state.current;
       requestAnimationFrame(()=>{
@@ -58,18 +63,41 @@ function setView(role,view){
 }
 for(const role of ["teacher","student"]){
   for(const view of ["Slide","Graph"])$(role+view+"Tab").onclick=()=>{
+    if(role==="teacher"&&view==="Graph"&&teacherView==="Graph"){
+      setView("teacher","Slide");
+      return;
+    }
     if(role==="teacher"&&view==="Slide"&&teacherBoardTitle){
       if(parkedSlides)void activateTeacherDocument(parkedSlides);
       return;
     }
+    const previousStudentView=studentView;
     setView(role,view);
-    if(role==="student"&&state.current!==null&&studentView===view)store.set(workKey()+".tab",view);
+    if(role==="student"&&state.current!==null&&studentView===view){
+      store.set(workKey()+".tab",view);
+      if(studentView!==previousStudentView){
+        const status=$("studentViewStatus");
+        status.textContent=studentView==="Graph"?"Graph opened.":"Slide & ink opened.";
+        clearTimeout(studentViewStatusTimer);
+        studentViewStatusTimer=setTimeout(()=>{status.textContent="";},2500);
+      }
+    }
   };
 }
 const teacherKey="paperdesk.classroom.teacher";
 const teacherToolDefaultsKey="paperdesk.teacher.studentTools";
+window.visualViewport?.addEventListener("resize",()=>{
+  const viewport=window.visualViewport;
+  const field=document.activeElement;
+  if(viewport.scale!==1||!(field instanceof Element)||
+    !field.matches('textarea, input:is([type="text"],[type="search"],[type="number"],[type="password"],:not([type]))'))return;
+  const bounds=field.getBoundingClientRect();
+  if(bounds.top<viewport.offsetTop||bounds.bottom>viewport.offsetTop+viewport.height){
+    field.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
+  }
+});
 const notice=text=>{$("notice").textContent=text;};
-const studentStorageWarning="Browser storage is unavailable. Keep this page open to preserve your work.";
+const studentStorageWarning="This browser couldn’t save your whiteboard. Keep this tab open and use Slide actions → Download my work before leaving.";
 const workStatus=text=>{
   const status=$("workStatus");
   if(status.textContent!==text)status.textContent=text;
@@ -119,7 +147,7 @@ function filterRevealedSlides(){
   const query=revealedSlideSearch.value.trim().toLowerCase();
   let matches=0;
   for(const slide of slides){
-    slide.hidden=!slide.textContent.toLowerCase().includes(query);
+    slide.hidden=!slide.querySelector("button").textContent.toLowerCase().includes(query);
     if(!slide.hidden)matches++;
   }
   revealedSlideSearch.hidden=!slides.length;
@@ -200,11 +228,13 @@ async function syncStudent(forceWork=false){
     studentSyncing=false;if(state.workDirty&&!studentSyncTimer)queueStudentSync(300);
   }
 }
-const timerToggle=document.createElement("button");timerToggle.textContent="Class timer";timerToggle.title="Show or hide the synchronized class timer";
+const timerToggle=document.createElement("button");timerToggle.textContent="Class timer";timerToggle.title="Show or hide the synchronized class timer. Alt+Shift+T pauses a running timer.";
 const teacherTimerRoot=document.createElement("div"),studentTimerRoot=document.createElement("div");
 $("teacherSlideTab").parentElement.append(timerToggle,teacherTimerRoot);
 $("leave").before(studentTimerRoot);
-const teacherTimer=createClassTimer(teacherTimerRoot,{teacher:true,onCommand:async timer=>{
+const teacherTimer=createClassTimer(teacherTimerRoot,{teacher:true,
+  onPresetChange:preset=>{timerToggle.textContent="Class timer · "+preset;},
+  onCommand:async timer=>{
   if(!state.room)return;
   try{const result=await api(roomPath(),{method:"PATCH",token:state.token,body:{timer}});teacherTimer.sync(result.timer,result._serverNow);syncCleanTimer(result.timer,result._serverNow);}
   catch(error){notice(error.message);}
@@ -240,6 +270,8 @@ function applyClassroomAppearance(value){
   const appearance=value==="blueprint"?"blueprint":"instrument";
   document.documentElement.dataset.appearance=appearance;
   for(const control of appearanceControls)control.value=appearance;
+  const name=appearance==="blueprint"?"Blueprint":"Instrument";
+  for(const label of document.querySelectorAll(".selected-classroom-appearance"))label.textContent="· "+name;
 }
 applyClassroomAppearance(store.get(appearanceKey));
 for(const control of appearanceControls)control.onchange=()=>{
@@ -278,31 +310,76 @@ $("resume").onclick=async()=>{
   try {await teach(room);}
   catch(error){notice(error.message);if(error.status===410){store.remove(teacherKey);$("resume").hidden=true;}}
 };
+const lessonChecklist=$("lessonChecklist");
+const lessonChecklistTasks=$("lessonChecklistTasks");
+const lessonChecklistBoxes=[...lessonChecklistTasks.querySelectorAll('input[type="checkbox"]')];
+const lessonChecklistKey=()=>`paperdesk.teacher.checklist.${state.room}`;
+const lessonChecklistSaved="Checkmarks are saved in this browser for this class.";
+$("openLessonChecklist").onclick=()=>{
+  if(state.role!=="teacher"||!state.room)return;
+  const ticks=store.get(lessonChecklistKey(),[]);
+  for(const box of lessonChecklistBoxes)box.checked=Array.isArray(ticks)&&ticks.includes(box.value);
+  $("lessonChecklistStatus").textContent=lessonChecklistSaved;
+  lessonChecklist.showModal();
+};
+lessonChecklistTasks.addEventListener("change",()=>{
+  if(state.role!=="teacher"||!state.room)return;
+  const ticks=lessonChecklistBoxes.filter(box=>box.checked).map(box=>box.value);
+  const saved=store.set(lessonChecklistKey(),ticks);
+  $("lessonChecklistStatus").textContent=saved?lessonChecklistSaved:"This browser could not save the checkmarks.";
+});
+
+const revealedSourcePages=new Set();
+const queuedRevealTitles=new Map();
 async function teach(room) {
   const data=await api("/api/rooms/"+room.code,{token:room.token});
   if(!data.teacher) throw new Error("This browser no longer has teacher access.");
   state.sessionVersion++;
   Object.assign(state,{role:"teacher",room:room.code,token:room.token});
+  revealedSourcePages.clear();
+  queuedRevealTitles.clear();
+  $("nextRevealTitleLabel").hidden=true;
+  updateLastRevealTime();
+  $("studentMonitorRefreshed").hidden=true;
   revealedSlideSearch.value="";
   $("graphSlideTitle").value="";
   $("pdfSlideTitle").value="";
+  $("resetRevealTitle").disabled=true;
   $("pdfSlideTitleOptions").hidePopover?.();
   resetSharedWorkFilters();
+  updateSharedReviewCount(0);
   $("revealed").replaceChildren();
+  delete $("revealed").dataset.key;
   filterRevealedSlides();
   $("teacherTitle").textContent=data.title;
   $("roomCode").textContent=room.code;
   $("copyClassCode").setAttribute("aria-label",`Copy class code ${room.code}`);
   $("joinLink").value=joinAddress(room.code);
+  $("lessonDetailsFallback").hidden=true;
   connectPresentation(room.code);
   teacherTimer.reset();teacherTimer.sync(data.timer,data._serverNow);syncCleanTimer(data.timer,data._serverNow);applyClassTools(data.tools);
   show("teacher");
   void refresh();
 }
-$("copy").onclick=async()=>{
+$("copy").onclick=$("copyJoinLinkBesideField").onclick=async()=>{
   const field=$("joinLink");
   try {await navigator.clipboard.writeText(field.value);$("connection").textContent="Student link copied";}
   catch {$("classPanel").hidden=false;$("classPanelToggle").setAttribute("aria-expanded","true");field.select();notice("Copy the selected student link.");}
+};
+$("copyLessonDetails").onclick=async()=>{
+  if(!state.room)return;
+  const details=`${$("teacherTitle").textContent} · Join code ${state.room}`;
+  const fallback=$("lessonDetailsFallback");
+  fallback.hidden=true;
+  try{
+    await navigator.clipboard.writeText(details);
+    $("connection").textContent="Lesson title and code copied";
+  }catch{
+    fallback.value=details;
+    fallback.hidden=false;
+    fallback.focus();
+    fallback.select();
+  }
 };
 $("copyClassCode").onclick=async()=>{
   if(!state.room)return;
@@ -328,16 +405,57 @@ $("end").onclick=async()=>{
 
 let pdfBytes,fileKey,teacherBoardTitle="",currentTeacherKey=null,presentedKey=null,presentationState=null,presentationTimer,inkPresentationTimer;
 let parkedSlides=null,parkedBoard=null;
+let teacherPDFFilename="";
 const guideChoices=new Map();
 function savePageGuides(key,value){
   guideChoices.set(key,value);
   store.set("paperdesk.teacher.guides."+key,value);
 }
 let presentName,presentationChannel,presentationRoom,presentationWindow,cleanTimerState=null;
+let projectionBlank=false,projectionStatusTimer;
+function setProjectionBlank(blank,{broadcast=true}={}){
+  const restored=broadcast&&projectionBlank&&!blank;
+  projectionBlank=blank;
+  const button=$("blankProjection");
+  button.setAttribute("aria-pressed",String(blank));
+  const label=blank?"Show clean screen":"Blank clean screen";
+  button.textContent=label;
+  button.title=label+" (Alt+Shift+B)";
+  const status=$("projectionBlankStatus");
+  clearTimeout(projectionStatusTimer);
+  status.hidden=!blank&&!restored;
+  status.textContent=blank?"Clean screen blanked":restored?"Clean screen restored":"";
+  if(restored){
+    projectionStatusTimer=setTimeout(()=>{
+      status.hidden=true;
+      status.textContent="";
+    },3000);
+  }
+  if(broadcast)presentationChannel?.postMessage({type:"blank",blank});
+}
+$("blankProjection").onclick=()=>setProjectionBlank(!projectionBlank);
+const projectionBackdrop=$("projectionBackdrop");
+const projectionBackdropKey="paperdesk.teacher.projectionBackdrop";
+const savedBackdrop=store.get(projectionBackdropKey);
+projectionBackdrop.value=["default","warm","black"].includes(savedBackdrop)
+  ?savedBackdrop
+  :store.get("paperdesk.teacher.blackProjectionBackdrop")===true?"black":"default";
+function projectionBackdropMessage(){
+  const backdrop=projectionBackdrop.value;
+  return {type:"backdrop",backdrop,black:backdrop==="black"};
+}
+function sendProjectionBackdrop(){
+  presentationChannel?.postMessage(projectionBackdropMessage());
+}
+projectionBackdrop.onchange=()=>{
+  store.set(projectionBackdropKey,projectionBackdrop.value);
+  sendProjectionBackdrop();
+};
 function connectPresentation(room){
   if(presentationRoom===room)return;
   presentationChannel?.close();
   presentationRoom=room;
+  setProjectionBlank(false,{broadcast:false});
   const saved=history.state?.paperdeskCleanScreen;
   if(saved?.room===room&&/^[a-f0-9]{32}$/.test(saved.name)){
     presentName=saved.name;
@@ -350,6 +468,17 @@ function connectPresentation(room){
   presentationChannel=new BroadcastChannel("paperdesk-present-"+presentName);
   presentationChannel.onmessage=({data})=>{
     if(data.type!=="ready"||state.room!==room)return;
+    if(data.preview){
+      const send=message=>presentationChannel.postMessage({...message,preview:data.preview});
+      send({type:"blank",blank:projectionBlank});
+      send(projectionBackdropMessage());
+      if(presentationState)send(presentationState);
+      send(capturePresentationTools($("teacherBoard"),presentationGuide()));
+      if(cleanTimerState)send(cleanTimerState);
+      return;
+    }
+    presentationChannel.postMessage({type:"blank",blank:projectionBlank});
+    sendProjectionBackdrop();
     if(presentationState)presentationChannel.postMessage(presentationState);
     sendPresentationTools();
     if(cleanTimerState)presentationChannel.postMessage(cleanTimerState);
@@ -366,10 +495,16 @@ function presentationBaseCrop(){
   return followClean?(teacherBoard.getVisibleFrame()??presentationState?.crop??null):(teacherBoard.isEditingFrame()?teacherBoard.getCrop():lockedCrop);
 }
 function nextPresentationCrop(marks){
-  return adaptiveFraming.update(presentationBaseCrop(),marks,presentationState?.height??teacherBoard.getLogicalHeight(),{enabled:adaptiveClean&&!teacherBoard.isEditingFrame()});
+  const base=presentationBaseCrop();
+  const enabled=adaptiveClean&&!teacherBoard.isEditingFrame();
+  const crop=adaptiveFraming.update(base,marks,presentationState?.height??teacherBoard.getLogicalHeight(),{enabled});
+  $("projectionInkExpanded").hidden=!enabled||!base||!crop||
+    (crop.width<=base.width&&crop.height<=base.height);
+  return crop;
 }
 function updateAdaptiveMode(value){
   if(adaptiveClean===value)return;
+  if(!value)$("projectionInkExpanded").hidden=true;
   adaptiveClean=value;store.set("paperdesk.teacher.adaptiveClean",value);syncAdaptiveButton();
   if(currentTeacherKey!==presentedKey||!teacherPageReady||!presentationState||presentedKey==="graph")return;
   // Lock the expanded region rather than snapping back when expansion stops.
@@ -378,8 +513,12 @@ function updateAdaptiveMode(value){
   scheduleInkPresentation();
 }
 function syncFollowButton(){
-  const button=$("followClean");button.setAttribute("aria-pressed",String(followClean));button.textContent=followClean?"Follow view: On":"Follow view: Off";
-  button.title=followClean?"Clean screen follows the active canvas. Click to lock the current view.":"Clean screen keeps its current region unless Expand ink is enabled. Click to follow the active canvas.";
+  $("centerWhiteboard").hidden=teacherView==="Graph";
+  const workspace=teacherView==="Graph"?"Graph":teacherBoardTitle?"Board":"Slides";
+  const button=$("followClean");
+  button.setAttribute("aria-pressed",String(followClean));
+  button.textContent=followClean?`Follow view: ${workspace}`:"Follow view: Locked";
+  button.title=followClean?"Clean screen follows the active canvas. Click to lock the current view.":"The clean-screen view is locked. New ink can still appear, and Expand ink can widen the frame. Click to follow the active canvas.";
 }
 function updateFollowMode(value,{manual=false}={}){
   if(followClean===value)return;
@@ -411,6 +550,11 @@ function scheduleViewportPresentation(){
   },75);
 }
 $("followClean").onclick=()=>updateFollowMode(!followClean);syncFollowButton();
+$("centerWhiteboard").onclick=()=>{
+  if(!teacherPageReady||teacherView!=="Slide")return;
+  teacherBoard.fitDefaultView();
+  followActiveCanvas();
+};
 $("adaptiveClean").onclick=()=>updateAdaptiveMode(!adaptiveClean);syncAdaptiveButton();
 const framePreferenceKey="paperdesk.teacher.defaultFrame";
 function currentPageDimensions(){return teacherBoard.getSource()?.page?.getViewport({scale:1})??null;}
@@ -418,6 +562,16 @@ function openFrameDefaults(){
   if(!teacherPageReady)return;
   const saved=store.get(framePreferenceKey);
   $("frameDefaultSummary").textContent=saved?(saved.crop===null?"Default: full page.":"Your default frame is saved."):"Default: compact teaching area on 24 × 12 PDFs; full page on other PDFs.";
+  const dimensions=currentPageDimensions();
+  const crop=followClean?teacherBoard.getVisibleFrame():teacherBoard.getCrop();
+  const preview=$("frameAspectRatio");
+  const ratio=crop?crop.width/crop.height:dimensions?.width/dimensions?.height;
+  preview.hidden=!Number.isFinite(ratio)||(followClean&&!crop);
+  if(!preview.hidden){
+    const formatted=new Intl.NumberFormat(undefined,{maximumFractionDigits:2}).format(ratio);
+    const source=followClean?"Visible teaching area":crop?"Selected frame":"Full page";
+    preview.textContent=`${source} · ${formatted}:1 (width to height)`;
+  }
   $("frameDefaultsDialog").showModal();
 }
 function applyFrameDefault(){
@@ -434,21 +588,49 @@ $("saveFrameDefault").onclick=()=>{
 };
 $("applyFrameDefault").onclick=applyFrameDefault;
 function syncCleanTimer(timer,serverTime){cleanTimerState={type:"timer",timer,serverTime};presentationChannel.postMessage(cleanTimerState);}
+function updateBoardPageStatus(marks){
+  $("boardTemplateTitle").textContent=teacherBoardTitle?(marks.length?"Has marks":"Blank page"):"";
+}
 const teacherBoard=createWhiteboard($("teacherBoard"),{teacher:true,classTimer:true,onChange:(marks)=>{
   if(currentTeacherKey)store.set(currentTeacherKey,{version:3,marks,crop:teacherBoard.getCrop()});
+  if(teacherPageReady&&teacherBoardTitle)updateBoardPageStatus(marks);
+  updateDeckAnnotationCount();
   if(currentTeacherKey===presentedKey)scheduleInkPresentation();
 },onCropChange:(crop,height)=>{
   if(fileKey)store.set("paperdesk.teacher.frame."+fileKey,{crop,height});
   if(!followClean&&currentTeacherKey===presentedKey){lockedCrop=crop;scheduleInkPresentation();}
 },onFrameDefaults:openFrameDefaults,onManualFrame:()=>{updateFollowMode(false,{manual:true});if(currentTeacherKey===presentedKey&&presentationState){lockedCrop=presentationState.crop;teacherBoard.setManualFrame(lockedCrop);adaptiveFraming.reset(lockedCrop,teacherBoard.getDisplayMarks());}},onViewportChange:scheduleViewportPresentation,onPreview:()=>{if(currentTeacherKey===presentedKey){scheduleInkPresentation();scheduleToolPresentation();}}});
-const studentBoard=createWhiteboard($("studentBoard"),{classTimer:true,onChange:(marks,view)=>{
+function showStudentLocalSave(timestamp){
+  const label=$("studentLocalSave");
+  const time=new Date(timestamp??NaN);
+  label.hidden=!Number.isFinite(time.getTime());
+  if(!label.hidden){
+    label.dateTime=time.toISOString();
+    label.textContent="Whiteboard saved on this device at "+time.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
+  }
+}
+const studentScratchPaperPreference="paperdesk.classroom.studentScratchPaper";
+const studentPenWidthKey=()=>`paperdesk.classroom.penWidth.${state.room}.${state.participant.id}`;
+const studentBoard=createWhiteboard($("studentBoard"),{classTimer:true,
+  onPenWidthChange:width=>{if(state.room&&state.participant)store.set(studentPenWidthKey(),width);},
+  onScratchPaperChange:paper=>store.set(studentScratchPaperPreference,paper),
+  onChange:(marks,view)=>{
   if(state.current===null)return;
+  $("toggleStudentScratch").setAttribute("aria-pressed",String(view.scratch));
   const saved=store.set(workKey(),{version:3,marks});
+  if(studentLoadingSlide===null){
+    const timestamp=saved?Date.now():null;
+    if(saved)store.set(workKey()+".savedAt",timestamp);
+    showStudentLocalSave(timestamp);
+  }
   store.set(workKey()+".view",view);
   if(!saved)workStatus(studentStorageWarning);
   else if($("workStatus").textContent===studentStorageWarning)workStatus("");
   markStudentWorkDirty(120);
 },onPreview:previewStudentWork});
+$("toggleStudentScratch").onclick=()=>{
+  if(state.current!==null&&studentLoadingSlide===null&&studentView==="Slide")studentBoard.toggleScratch();
+};
 const presentationGuide=()=>currentTeacherKey===presentedKey?teacherBoard.getToolOverlay():null;
 const scheduleToolPresentation=watchPresentationTools($("teacherBoard"),data=>presentationChannel?.postMessage(data),presentationGuide);
 function sendPresentationTools(){presentationChannel.postMessage(capturePresentationTools($("teacherBoard"),presentationGuide()));}
@@ -526,12 +708,36 @@ function scheduleGraphPresentation(){
     presentationTimer=undefined;
     if(presentedKey!=="graph")return;
     presentationState={type:"source",sourceKey:"graph",label:"Graph",image:teacherGraph.snapshot(followClean?null:lockedGraphCamera).toDataURL("image/jpeg",.92),marks:[]};
+    $("projectionSource").textContent="Clean screen source · Graph";
+    $("projectionInkExpanded").hidden=true;
     presentationChannel.postMessage(presentationState);
   },100);
 }
+const projectionPreview=$("projectionPreview");
+function closeProjectionPreview(){
+  projectionPreview.open=false;
+  $("projectionPreviewFrame").replaceChildren();
+}
+$("projectionOptions").addEventListener("toggle",event=>{
+  if(event.newState==="closed")closeProjectionPreview();
+});
+projectionPreview.addEventListener("toggle",()=>{
+  if(!projectionPreview.open||!presentName){
+    $("projectionPreviewFrame").replaceChildren();
+    return;
+  }
+  const frame=document.createElement("iframe");
+  frame.title="Clean screen preview";
+  frame.tabIndex=-1;
+  frame.inert=true;
+  frame.src="/present.html?preview="+crypto.randomUUID()+"#"+presentName;
+  $("projectionPreviewFrame").replaceChildren(frame);
+});
 $("openPresentation").onclick=()=>{
   presentationWindow=window.open("/present.html#"+presentName,"paperdesk-"+presentName,"popup,width=1200,height=800");
   if(!presentationWindow){notice("Allow the presentation window to open, then try Open clean screen again.");return;}
+  notice("");
+  $("connection").textContent="Clean screen opened";
   if(followClean)followActiveCanvas();
   if(!presentationState&&teacherBoard.getSource()&&teacherView==="Slide")presentCurrentPage();
   else if(presentationState)presentationChannel.postMessage(presentationState);
@@ -541,7 +747,10 @@ function presentCurrentPage(){
   if(followClean)scene.crop=teacherBoard.getVisibleFrame()??scene.crop;
   else lockedCrop=scene.crop;
   adaptiveFraming.reset(scene.crop,scene.marks);
+  $("projectionInkExpanded").hidden=true;
   presentedKey=currentTeacherKey;presentationState={type:"source",sourceKey:presentedKey,...scene,label:teacherPageLabel(state.page)};
+  const workspace=teacherBoardTitle||"Slides";
+  $("projectionSource").textContent=`Clean screen source · ${workspace} · Page ${state.page} of ${state.pdf.numPages}`;
   presentationChannel.postMessage(presentationState);sendPresentationTools();
   $("connection").textContent="Presenting "+$("sourcePage").textContent;
 }
@@ -554,7 +763,7 @@ function parkTeacherDocument(){
   if(!state.pdf)return;
   const source=teacherBoard.getSource();
   const view=source?.bytes===pdfBytes&&source.pageNumber===state.page?teacherBoard.capturePageView():undefined;
-  const entry={pdf:state.pdf,bytes:pdfBytes,key:fileKey,page:state.page,title:teacherBoardTitle,view};
+  const entry={pdf:state.pdf,bytes:pdfBytes,key:fileKey,page:state.page,title:teacherBoardTitle,filename:teacherPDFFilename,view};
   if(entry.title)parkedBoard=entry;
   else parkedSlides=entry;
 }
@@ -563,8 +772,13 @@ async function activateTeacherDocument(entry){
   parkTeacherDocument();
   state.pdf=entry.pdf;state.page=entry.page;
   pdfBytes=entry.bytes;fileKey=entry.key;teacherBoardTitle=entry.title;
+  teacherPDFFilename=entry.filename??"";
+  const filenameLabel=$("activePDFFilename");
+  filenameLabel.textContent=teacherPDFFilename;
+  filenameLabel.hidden=!teacherPDFFilename;
   teacherPageReady=false;
   setView("teacher","Slide");
+  if(entry.title)$("sourcePage").textContent="Opening Board…";
   await renderPage(entry.view);
 }
 function updatePageGuides(value){
@@ -588,13 +802,80 @@ $("teacherBoardTab").onclick=()=>{
   else if(parkedBoard)void activateTeacherDocument(parkedBoard);
   else $("boardTemplateForm").requestSubmit();
 };
+const recentTeacherPDFsKey="paperdesk.teacher.recentPDFs";
+const storedTeacherPDFs=store.get(recentTeacherPDFsKey,[]);
+let recentTeacherPDFs=Array.isArray(storedTeacherPDFs)?storedTeacherPDFs.filter(entry=>
+  typeof entry?.name==="string"&&/^[a-f0-9]{64}$/.test(entry.key)).slice(0,8):[];
+function paintRecentTeacherPDFs(){
+  if(!$("teacherRecentPDFs").open)return;
+  $("teacherRecentPDFsEmpty").hidden=recentTeacherPDFs.length>0;
+  list($("teacherRecentPDFList"),recentTeacherPDFs,entry=>{
+    const count=savedPageCount(entry.key);
+    return count?`${entry.name} · ${count} annotated page${count===1?"":"s"}`:`${entry.name} · No local annotations`;
+  });
+}
+$("teacherRecentPDFs").addEventListener("toggle",paintRecentTeacherPDFs);
+const rehearsalDialog=$("rehearsalDialog");
+const rehearsalInput=$("rehearsalPDF");
+const rehearsalSurface=$("rehearsalBoard");
+const rehearsalStatus=$("rehearsalStatus");
+let rehearsalBoard,rehearsalDocument,rehearsalRequest=0;
+$("openRehearsal").onclick=()=>{
+  rehearsalDialog.showModal();
+};
+rehearsalDialog.addEventListener("close",()=>{
+  rehearsalRequest++;
+  rehearsalInput.value="";
+  rehearsalInput.disabled=false;
+  rehearsalStatus.textContent="";
+  rehearsalSurface.hidden=true;
+  rehearsalBoard?.setMarks([]);
+  if(rehearsalDocument)void rehearsalDocument.destroy().catch(()=>{});
+  rehearsalDocument=null;
+});
+rehearsalInput.onchange=async()=>{
+  const file=rehearsalInput.files[0];
+  rehearsalInput.value="";
+  if(!file)return;
+  if(file.size>80_000_000){rehearsalStatus.textContent="Choose a PDF under 80 MB.";return;}
+  const request=++rehearsalRequest;
+  const current=()=>request===rehearsalRequest&&rehearsalDialog.open;
+  rehearsalInput.disabled=true;
+  rehearsalSurface.hidden=true;
+  rehearsalStatus.textContent="Opening page one…";
+  let pdf;
+  try{
+    const bytes=await file.arrayBuffer();
+    if(!current())return;
+    pdf=await loadPDF(bytes);
+    if(!current())return;
+    const page=await pdf.getPage(1);
+    if(!current())return;
+    rehearsalBoard??=createWhiteboard(rehearsalSurface,{teacher:true});
+    rehearsalSurface.hidden=false;
+    await rehearsalBoard.setSource({page,bytes,pageNumber:1});
+    if(!current())return;
+    if(rehearsalDocument)void rehearsalDocument.destroy().catch(()=>{});
+    rehearsalDocument=pdf;
+    pdf=null;
+    rehearsalStatus.textContent="Page 1 · "+file.name;
+  }catch{
+    if(current()){
+      rehearsalSurface.hidden=true;
+      rehearsalStatus.textContent="Could not open that PDF. Try a readable, unprotected file.";
+    }
+  }finally{
+    if(pdf)void pdf.destroy().catch(()=>{});
+    if(current())rehearsalInput.disabled=false;
+  }
+};
 async function openPDF(file) {
   if(!file)return;
   if(file.size>80_000_000){notice("Choose a PDF under 80 MB.");return;}
   const version=++state.render;
   $("pageJump").disabled=true;
-  for(const id of ["reveal","prev","next","presentPage","downloadPDF","downloadDeck"])$(id).disabled=true;
-  $("sourcePage").textContent="Opening…";
+  for(const id of ["reveal","prev","next","teacherFirstPage","teacherLastPage","presentPage","downloadPDF","downloadDeck"])$(id).disabled=true;
+  $("sourcePage").textContent="Reading PDF…";
   try {
     const bytes=await file.arrayBuffer();
     const hash=await crypto.subtle.digest("SHA-256",bytes);
@@ -610,36 +891,56 @@ async function openPDF(file) {
       if(choice==="cancel"){await pdf.destroy();if(state.pdf)await renderPage();else $("sourcePage").textContent="No PDF open";return;}
       if(choice==="fresh"){currentTeacherKey=null;clearPDFAnnotations(key);page=1;}
     }
+    $("sourcePage").textContent=`Rendering page ${page}…`;
     const previous=teacherBoardTitle?parkedSlides?.pdf:state.pdf;
-    await activateTeacherDocument({pdf,bytes,key,page,title:""});
+    const filename=file.name||"Example PDF";
+    await activateTeacherDocument({pdf,bytes,key,page,title:"",filename});
+    if(state.pdf===pdf&&teacherPageReady){
+      const name=filename.slice(0,160);
+      recentTeacherPDFs=[{key,name},...recentTeacherPDFs.filter(entry=>entry.key!==key)].slice(0,8);
+      store.set(recentTeacherPDFsKey,recentTeacherPDFs);
+      paintRecentTeacherPDFs();
+    }
     parkedSlides=null;
     if(previous)void previous.destroy().catch(()=>{});
   }catch(error){
     notice("Could not open that PDF. Try a readable, unprotected file.");console.error(error);
-    if(version===state.render&&state.pdf)await renderPage();
+    if(version===state.render){
+      if(state.pdf)await renderPage();
+      else $("sourcePage").textContent="No PDF open";
+    }
   }
 }
+const boardTemplatePages=$("boardTemplatePages");
+const boardPageCountKey="paperdesk.teacher.boardPageCount";
+const savedBoardPageCount=store.get(boardPageCountKey);
+if(Array.from(boardTemplatePages.options).some(option=>option.value===savedBoardPageCount)){
+  boardTemplatePages.value=savedBoardPageCount;
+}
+boardTemplatePages.addEventListener("change",()=>store.set(boardPageCountKey,boardTemplatePages.value));
 $("boardTemplateForm").onsubmit=async event=>{
   event.preventDefault();
   const trigger=$("openBlankBoard");
   if(trigger.disabled)return;
-  const pageCount=Number($("boardTemplatePages").value),guides=$("boardTemplate").value;
+  const pageCount=Number(boardTemplatePages.value),guides=$("boardTemplate").value;
   const session=state.sessionVersion,render=state.render;
   trigger.disabled=true;
   try{
     if(teacherBoardTitle)setView("teacher","Slide");
     else if(parkedBoard)await activateTeacherDocument(parkedBoard);
     else{
+      const title=$("boardName").value.trim()||"Auxiliary board";
       const blank=await globalThis.PDFLib.PDFDocument.create();
-      blank.setTitle("Noetory Classroom auxiliary board");blank.setSubject(crypto.randomUUID());
+      blank.setTitle(title);blank.setSubject(crypto.randomUUID());
       for(let index=0;index<pageCount;index++)blank.addPage([960,540]);
       const bytes=(await blank.save()).buffer;
       const pdf=await loadPDF(bytes);
       if(session!==state.sessionVersion||render!==state.render){await pdf.destroy();return;}
       const key="board-"+crypto.randomUUID();
       savePageGuides(key,guides);
-      await activateTeacherDocument({pdf,bytes,key,page:1,title:"Auxiliary board"});
-      $("boardTemplatePages").disabled=true;
+      await activateTeacherDocument({pdf,bytes,key,page:1,title});
+      boardTemplatePages.disabled=true;
+      $("boardName").disabled=true;
     }
     const menu=trigger.closest("details");
     if(menu.open){menu.open=false;$("teacherBoardTab").focus({preventScroll:true});}
@@ -655,9 +956,62 @@ $("example").onclick=async()=>{
   try{const res=await fetch("/example.pdf");if(!res.ok)throw new Error("Example unavailable.");await openPDF(await res.blob());}
   catch(error){notice(error.message);}
 };
+const pdfNavigationLabels=new WeakMap();
+function updateNextPageTooltip(pdf,page,version){
+  const next=$("next");
+  next.title="Next page";
+  if(page>=pdf.numPages)return;
+  next.title=`Next page: ${teacherPageLabel(page+1)}`;
+  if(teacherBoardTitle)return;
+  if(!pdfNavigationLabels.has(pdf)){
+    pdfNavigationLabels.set(pdf,pdf.getPageLabels().catch(()=>null));
+  }
+  void pdfNavigationLabels.get(pdf).then(labels=>{
+    const label=labels?.[page]?.trim();
+    if(label&&version===state.render)next.title=`Next page: ${label}`;
+  });
+}
+const teacherPagePreview=$("teacherPagePreview");
+const teacherPageThumbnail=$("teacherPageThumbnail");
+async function renderTeacherThumbnail(){
+  if(!teacherPagePreview.open||!$("pdfSlideTitleOptions").matches(":popover-open"))return;
+  if(!teacherPageReady){
+    teacherPageThumbnail.textContent="Open a page to preview it.";
+    return;
+  }
+  const version=state.render,number=state.page;
+  teacherPageThumbnail.textContent="Loading thumbnail…";
+  try{
+    const page=await state.pdf.getPage(number);
+    const size=page.getViewport({scale:1});
+    const viewport=page.getViewport({scale:Math.min(176/size.width,128/size.height)});
+    const canvas=document.createElement("canvas");
+    canvas.width=Math.ceil(viewport.width);
+    canvas.height=Math.ceil(viewport.height);
+    canvas.setAttribute("role","img");
+    canvas.setAttribute("aria-label",`Thumbnail of ${teacherPageLabel(number)}`);
+    await page.render({canvas,viewport}).promise;
+    if(version===state.render&&teacherPagePreview.open)teacherPageThumbnail.replaceChildren(canvas);
+  }catch{
+    if(version===state.render)teacherPageThumbnail.textContent="Thumbnail unavailable.";
+  }
+}
+teacherPagePreview.addEventListener("toggle",()=>{
+  if(teacherPagePreview.open)void renderTeacherThumbnail();
+});
+$("pdfSlideTitleOptions").addEventListener("toggle",event=>{
+  if(event.newState==="open"){
+    void renderTeacherThumbnail();
+    updateDeckAnnotationCount();
+  }
+});
 async function renderPage(savedView){
+  $("next").title="Next page";
+  teacherPageThumbnail.replaceChildren();
   teacherPageReady=false;const version=++state.render;
-  for(const id of ["prev","next","reveal","presentPage","downloadPDF","downloadDeck","pageGuides","teacherSlideTab","teacherBoardTab"])$(id).disabled=true;
+  $("nextRevealTitleLabel").hidden=true;
+  updateDeckAnnotationCount();
+  for(const id of ["prev","next","teacherFirstPage","teacherLastPage","reveal","presentPage","downloadPDF","downloadDeck","pageGuides","teacherSlideTab","teacherBoardTab","centerWhiteboard"])$(id).disabled=true;
   try{
     const page=await state.pdf.getPage(state.page);
     if(version!==state.render)return;
@@ -675,16 +1029,24 @@ async function renderPage(savedView){
     if(version!==state.render)return;
     store.set("paperdesk.teacher.lastPage."+fileKey,state.page);
     $("sourcePage").textContent=state.pdf.numPages>1?teacherPageLabel(state.page)+" / "+state.pdf.numPages:teacherPageLabel(state.page);
-    $("boardTemplateTitle").textContent=teacherBoardTitle;
+    updateBoardPageStatus(teacherBoard.getMarks());
     $("pageGuides").value=guides;
     $("pageGuides").disabled=false;
     if(teacherBoardTitle)$("boardTemplate").value=guides;
     $("pageTotal").textContent="of "+state.pdf.numPages;
+    if(teacherBoardTitle){
+      const boardTab=$("teacherBoardTab");
+      boardTab.title=teacherBoardTitle;
+      boardTab.textContent=`Board · ${state.page}`;
+      boardTab.setAttribute("aria-label",`Board, page ${state.page} of ${state.pdf.numPages}`);
+    }
     $("pageJump").disabled=false;$("pageJump").max=state.pdf.numPages;$("pageJump").value=state.page;
-    $("prev").disabled=state.page<=1;$("next").disabled=state.page>=state.pdf.numPages;
+    $("teacherFirstPage").disabled=$("prev").disabled=state.page<=1;$("teacherLastPage").disabled=$("next").disabled=state.page>=state.pdf.numPages;
+    updateNextPageTooltip(state.pdf,state.page,version);
+    updateRevealTitle();
     $("reveal").disabled=$("presentPage").disabled=$("downloadPDF").disabled=false;
     $("downloadDeck").disabled=exportingDeck||state.pdf.numPages<2;notice("");
-    teacherPageReady=true;if(followClean&&teacherView==="Slide")presentCurrentPage();
+    teacherPageReady=true;updateNextRevealTitle();updateDeckAnnotationCount();void renderTeacherThumbnail();$("centerWhiteboard").disabled=false;if(followClean&&teacherView==="Slide")presentCurrentPage();
     // With follow off, browsing remains private until Present is clicked.
   }catch(error){if(version===state.render)notice("Could not render this page.");console.error(error);}
   finally{if(version===state.render){$("teacherSlideTab").disabled=!!teacherBoardTitle&&!parkedSlides;$("teacherBoardTab").disabled=false;}}
@@ -724,9 +1086,45 @@ $("pickerToggle").onclick=()=>{closeFlyouts();picker.open();};
 const focusExitButtons=[ $("teacherBoard").querySelector(".board-footer"), $("teacherGraph").querySelector(".graph-navigation") ].map((bar,index)=>{
   const exit=document.createElement("button");exit.type="button";exit.id=index?"restoreGraphWorkspace":"restoreWorkspace";exit.className="focus-exit";exit.textContent="Exit workspace focus";exit.hidden=true;exit.onclick=()=>focusWorkspace(false);bar.append(exit);return exit;
 });
+const focusProjectionButtons=focusExitButtons.map(exit=>{
+  const control=document.createElement("button");
+  control.type="button";
+  control.textContent="Open clean screen";
+  control.hidden=true;
+  control.onclick=openCleanScreenFromWorkspace;
+  exit.before(control);
+  return control;
+});
+function openCleanScreenFromWorkspace(){
+  $("openPresentation").click();
+  if(teacherView==="Graph"&&!followClean&&!presentationState){
+    presentedKey="graph";
+    lockedGraphCamera=graphCamera();
+    scheduleGraphPresentation();
+  }
+}
 const openToolbarPopover=()=>("popover" in HTMLElement.prototype?document.querySelector(".toolbar-popover:popover-open"):null);
-function focusWorkspace(on){if(on)openToolbarPopover()?.hidePopover();document.body.classList.toggle('workspace-focus',on);$("focusWorkspace").setAttribute('aria-pressed',String(on));for(const exit of focusExitButtons)exit.hidden=!on;closeFlyouts();}
+function focusWorkspace(on){if(on)openToolbarPopover()?.hidePopover();document.body.classList.toggle('workspace-focus',on);$("focusWorkspace").setAttribute('aria-pressed',String(on));for(const control of [...focusExitButtons,...focusProjectionButtons])control.hidden=!on;closeFlyouts();}
 $("focusWorkspace").onclick=()=>focusWorkspace(true);
+window.addEventListener("keydown",event=>{
+  if(state.role!=="teacher"||!state.room||event.defaultPrevented||event.repeat||event.isComposing)return;
+  if(!event.altKey||!event.shiftKey||event.ctrlKey||event.metaKey||!["KeyF","KeyB","KeyT"].includes(event.code))return;
+  if(document.querySelector("dialog[open], :popover-open"))return;
+  if(event.target instanceof Element&&event.target.closest("input,textarea,select,[contenteditable],[role=textbox]"))return;
+  if(event.code==="KeyT"){
+    if(teacherTimer.pause())event.preventDefault();
+    return;
+  }
+  event.preventDefault();
+  if(event.code==="KeyB"){
+    $("blankProjection").click();
+    return;
+  }
+  const enable=!document.body.classList.contains("workspace-focus");
+  focusWorkspace(enable);
+  const target=enable?focusExitButtons[teacherView==="Graph"?1:0]:$("focusWorkspace");
+  target.focus({preventScroll:true});
+});
 installToolbarPopovers(document.querySelector(".teacher-workbar"));
 const toolbarMenus=[...document.querySelectorAll(
   "details.classroom-options,details.student-slide-actions"
@@ -747,14 +1145,35 @@ window.addEventListener("keydown",event=>{
     focusWorkspace(false);
   }else closeFlyouts({restoreFocus:true});
 });
+function goToTeacherPageBoundary(last){
+  if(!teacherPageReady)return;
+  const target=last?state.pdf.numPages:1;
+  if(state.page===target)return;
+  $("pdfSlideTitleOptions").hidePopover();
+  $("pageJump").focus({preventScroll:true});
+  state.page=target;
+  void renderPage();
+}
+$("teacherFirstPage").onclick=()=>goToTeacherPageBoundary(false);
+$("teacherLastPage").onclick=()=>goToTeacherPageBoundary(true);
 $("pageJump").onchange=()=>{
   if(!state.pdf)return;
   const next=Math.max(1,Math.min(state.pdf.numPages,Math.round(Number($("pageJump").value)||1)));
   $("pageJump").value=next;if(next!==state.page){state.page=next;void renderPage();}
 };
 for(const [id,name] of [["prev","left"],["next","right"],["classPanelToggle","users"],["toolPanelToggle","usersGear"],["sharedPanelToggle","usersDoc"],["pickerToggle","shuffle"],["focusWorkspace","fit"]])iconButton($(id),name);
+const sharedReviewBadge=document.createElement("span");
+sharedReviewBadge.id="sharedWorkReviewCount";
+sharedReviewBadge.className="shared-pending-count";
+sharedReviewBadge.setAttribute("aria-hidden","true");
+sharedReviewBadge.hidden=true;
+$("sharedPanelToggle").append(sharedReviewBadge);
+$("focusWorkspace").title="Maximize workspace (Alt+Shift+F)";
+for(const control of [$("focusWorkspace"),...focusExitButtons]){
+  control.setAttribute("aria-keyshortcuts","Alt+Shift+F");
+}
 $("reveal").classList.add("reveal-class-action");
-$("reveal").innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4H3v13h18v-5 M8 21h8 M12 17v4 M15 2l1 3 3 1-3 1-1 3-1-3-3-1 3-1z M21 1v4 M19 3h4"/></svg><span>Reveal to class</span>';
+$("reveal").innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4H3v13h18v-5 M8 21h8 M12 17v4 M15 2l1 3 3 1-3 1-1 3-1-3-3-1 3-1z M21 1v4 M19 3h4"/></svg><span>Reveal to class</span><span id="revealTitle"></span>';
 $("reveal").title="Give students their own copy of this page in their workspaces";
 $("reveal").setAttribute("aria-label","Reveal current page to student workspaces");
 // Distinguish launching the clean window from updating its content.
@@ -783,25 +1202,84 @@ window.addEventListener("keydown",event=>{
   control.click();
 });
 
+function updateLastRevealTime(time){
+  for(const id of ["lastPageReveal","lastGraphReveal"]){
+    const label=$(id);
+    label.hidden=!time;
+    if(time){
+      label.dateTime=time.toISOString();
+      label.textContent="Last reveal "+time.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
+    }
+  }
+}
+function revealPageTitle(value,page){
+  return value.trim()||teacherPageLabel(page);
+}
+function queuedRevealKey(page){
+  return JSON.stringify([fileKey,page]);
+}
+function updateNextRevealTitle(){
+  const next=state.page+1;
+  $("nextRevealTitleLabel").hidden=next>state.pdf.numPages;
+  $("nextRevealTitlePage").textContent="Queue reveal title for page "+next;
+  $("nextRevealTitle").value=queuedRevealTitles.get(queuedRevealKey(next))??"";
+}
+$("nextRevealTitle").addEventListener("input",event=>{
+  if(!teacherPageReady||state.page>=state.pdf.numPages)return;
+  const key=queuedRevealKey(state.page+1),value=event.currentTarget.value.trim();
+  if(value)queuedRevealTitles.set(key,value);
+  else queuedRevealTitles.delete(key);
+});
+function updateRevealTitle(){
+  const field=$("pdfSlideTitle");
+  const queued=queuedRevealTitles.get(queuedRevealKey(state.page))??"";
+  field.placeholder=queued;
+  $("resetRevealTitle").disabled=!field.value&&!queued;
+  const label=revealPageTitle(field.value.trim()||queued,state.page);
+  $("revealTitle").textContent=label;
+  $("reveal").setAttribute("aria-label","Reveal to class: "+label);
+  $("reveal").title="Reveal to class: "+label;
+}
+$("pdfSlideTitle").addEventListener("input",()=>{
+  if(teacherPageReady)updateRevealTitle();
+});
+$("resetRevealTitle").onclick=()=>{
+  const field=$("pdfSlideTitle");
+  queuedRevealTitles.delete(queuedRevealKey(state.page));
+  field.value="";
+  field.focus({preventScroll:true});
+  if(teacherPageReady)updateRevealTitle();
+};
 $("reveal").onclick=async()=>{
   const page=state.page;
   const title=$("pdfSlideTitle"),enteredTitle=title.value;
-  const label=enteredTitle.trim()||teacherPageLabel(page);
+  const queueKey=queuedRevealKey(page),queuedTitle=queuedRevealTitles.get(queueKey);
+  const label=revealPageTitle(enteredTitle.trim()||queuedTitle||"",page);
+  const sourceKey=JSON.stringify([fileKey,page,label]);
+  if(revealedSourcePages.has(sourceKey)&&!confirm(`“${label}” was already revealed from this page. Reveal it again?`))return;
+  const session=state.sessionVersion;
   $("reveal").disabled=true;
   try{
     const [native,image]=await Promise.all([teacherBoard.nativePDF(),teacherBoard.snapshot()]);
     if(native.length>8*1024*1024)throw new Error("This native PDF page exceeds the 8 MB upload limit. It has not been compressed.");
+    if(session!==state.sessionVersion)return;
     await api(roomPath()+"/slides",{method:"POST",token:state.token,body:{
       label,pdf:bytesToBase64(native),image:image.toDataURL("image/jpeg",.8)
     }});
-    if(title.value===enteredTitle){
+    if(session!==state.sessionVersion)return;
+    revealedSourcePages.add(sourceKey);
+    updateLastRevealTime(new Date());
+    if(queuedRevealTitles.get(queueKey)===queuedTitle)queuedRevealTitles.delete(queueKey);
+    if(teacherPageReady){updateRevealTitle();updateNextRevealTitle();}
+    if(queuedRevealKey(state.page)===queueKey&&title.value===enteredTitle){
       title.value="";
+      if(teacherPageReady)updateRevealTitle();
       const options=$("pdfSlideTitleOptions");
       if(!options.contains(document.activeElement))options.hidePopover?.();
     }
     $("connection").textContent="Native PDF page "+page+" revealed";void refresh();
   }catch(error){notice(error.message);}
-  finally{if(page===state.page)$("reveal").disabled=false;}
+  finally{if(session===state.sessionVersion&&page===state.page&&teacherPageReady)$("reveal").disabled=false;}
 };
 function downloadPDFFile(bytes,filename){
   const url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));
@@ -816,15 +1294,27 @@ $("downloadPDF").onclick=async()=>{
   catch(error){notice(error.message);}
   finally{trigger.disabled=$("pageJump").disabled||!teacherPageReady;}
 };
+function deckMarksByPage(){
+  const activePage=state.page,activeMarks=teacherBoard.getMarks();
+  return Array.from({length:state.pdf.numPages},(_,index)=>{
+    const page=index+1;
+    return page===activePage?activeMarks:store.get(`paperdesk.teacher.${fileKey}.${page}`,{marks:[]}).marks||[];
+  });
+}
+function updateDeckAnnotationCount(){
+  if(!$("pdfSlideTitleOptions").matches(":popover-open"))return;
+  const label=$("deckAnnotationCount");
+  label.hidden=$("downloadDeck").disabled||!teacherPageReady;
+  if(label.hidden)return;
+  const count=deckMarksByPage().filter(marks=>marks.length).length;
+  const message=`${count} of ${state.pdf.numPages} pages annotated`;
+  if(label.textContent!==message)label.textContent=message;
+}
 let exportingDeck=false;
 $("downloadDeck").onclick=async event=>{
   const trigger=event.currentTarget;
   if(exportingDeck||!teacherPageReady||!pdfBytes||state.pdf.numPages<2)return;
-  const bytes=pdfBytes,activePage=state.page,activeMarks=teacherBoard.getMarks();
-  const marksByPage=Array.from({length:state.pdf.numPages},(_,index)=>{
-    const page=index+1;
-    return page===activePage?activeMarks:store.get(`paperdesk.teacher.${fileKey}.${page}`,{marks:[]}).marks||[];
-  });
+  const bytes=pdfBytes,marksByPage=deckMarksByPage();
   exportingDeck=true;
   trigger.disabled=true;
   let reader;
@@ -860,17 +1350,23 @@ $("join").onsubmit=async event=>{
   catch(error){notice(error.message);$("joinCodeWrap").hidden=false;$("joinInstructions").textContent="Enter your name and your teacher’s join code to get started.";}
   finally {submit.disabled=false;}
 };
-async function join(code,name){
+async function join(code,name,{resume=false}={}){
   const data=await api("/api/rooms/"+code);
   state.sessionVersion++;studentActivity=null;latestStudentFeedback=[];
+  sharedStudentSlides.clear();studentShareProgress="";failedStudentShare=null;syncStudentShareLabel();
   studentFeedbackReadAt=Number(store.get("paperdesk.feedback.seen."+code,0))||0;
   updateStudentFeedbackBadge(0);
+  lastViewedSlide=null;
+  lastCompletedSlide=null;
   Object.assign(state,{role:"student",room:code,name,participant:null,workDirty:false,workRevision:0});
   await ensureParticipant(code,name);
+  studentBoard.restorePenWidth(state.participant?store.get(studentPenWidthKey()):null);
   $("share").disabled=false;
   const savedBookmarks=store.get(studentBookmarksKey(),[]);
   studentBookmarks=new Set(Array.isArray(savedBookmarks)?savedBookmarks:[]);
   resetStudentSlideFilters();
+  if(resume)restoreStudentSlideSearch();
+  else rememberStudentSlideSearch();
   $("studentSlideFilters").open=false;
   studentSlidesToggle.hidden=true;
   setStudentSlidesOpen(true);
@@ -884,12 +1380,13 @@ async function join(code,name){
 }
 $("leave").onclick=async()=>{
   const room=state.room;store.remove("paperdesk.classroom.joined."+room);
+  clearRememberedStudentSlideSearch();
   if(state.workDirty)await syncStudent(true);
   location.href="/join";
 };
 if(queryCode){
   const previous=store.get("paperdesk.classroom.joined."+queryCode);
-  if(previous) void join(queryCode,previous).catch(error=>{if(error.status===410){store.remove("paperdesk.classroom.joined."+queryCode);store.remove(participantKey(queryCode));}notice(error.message);});
+  if(previous) void join(queryCode,previous,{resume:true}).catch(error=>{if(error.status===410){clearRememberedStudentSlideSearch();store.remove("paperdesk.classroom.joined."+queryCode);store.remove(participantKey(queryCode));}notice(error.message);});
 }
 function mountGraphImport(role,graph,board){
   const navigation=$(role+"Graph").querySelector(".graph-navigation");
@@ -915,6 +1412,23 @@ const liveWorkCache=new Map(),liveSlideCache=new Map(),liveGraphCache=new Map();
 const liveViewport=createLiveViewport({viewport:$("liveViewport"),canvas:$("liveStudentCanvas"),zoomIn:$("liveIn"),zoomOut:$("liveOut"),fitPage:$("liveFit"),fitWidth:$("liveWidth"),output:$("liveZoom"),render:renderLiveBoard});
 let lastTeacherStudents=[];
 let latestStudentFeedback=[],studentFeedbackReadAt=0;
+const sharedStudentSlides=new Map();
+let studentShareProgress="",failedStudentShare=null;
+function syncStudentShareLabel(){
+  const alreadyShared=sharedStudentSlides.has(state.current)||
+    latestStudentFeedback.some(item=>String(item.slide)===String(state.current));
+  const workspace=studentView==="Graph"?"graph":"slide";
+  const canRetry=failedStudentShare?.version===state.boardVersion&&failedStudentShare.view===studentView;
+  const action=alreadyShared?`Update shared ${workspace}`:`Share ${workspace} with teacher`;
+  const label=studentShareProgress||(canRetry?"Retry share":action);
+  if($("share").textContent!==label)$("share").textContent=label;
+  const time=sharedStudentSlides.get(state.current),status=$("lastStudentShare");
+  status.hidden=!time;
+  if(time){
+    status.dateTime=time.toISOString();
+    status.textContent="Shared at "+time.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});
+  }
+}
 function liveStatus(student){
   const age=Date.now()-Number(student.last_seen),activityAge=Date.now()-Number(student.last_activity);
   if(age>7000)return {key:"disconnected",label:"Disconnected"};
@@ -952,26 +1466,49 @@ async function renderLiveBoard(canvas,board,targetWidth=300){
   const marks=Array.isArray(board.marks)?board.marks:[];try{await loadMarkImages(marks);}catch{}
   const scale=width/1000;context.save();context.setTransform(scale,0,0,scale,0,0);for(const mark of marks){try{paintMark(context,mark);}catch{}}context.restore();
 }
+function showLivePreviewError(id){
+  const error=$("livePreviewError"),work=liveWorkCache.get(id);
+  error.hidden=!work?.unavailable;
+  const label=work?.board?"Live preview couldn’t refresh. Showing the last available view.":"Live preview unavailable.";
+  if(!error.hidden&&error.textContent!==label)error.textContent=label;
+}
 function updateLiveViewer(slides){
   const dialog=$("liveViewer");if(!dialog?.open)return;const id=dialog.dataset.studentId,student=lastTeacherStudents.find(item=>item.id===id);if(!student)return;
   const status=liveStatus(student);$("liveStudentTitle").textContent=student.name;$("liveStudentMeta").textContent=`${status.label} · ${liveSlideLabel(slides,student.current_slide)}`;
+  showLivePreviewError(id);
   liveViewport.update(liveWorkCache.get(id)?.board||null,id);
 }
 function openLiveStudent(student,slides){
   const dialog=$("liveViewer");dialog.dataset.studentId=student.id;const status=liveStatus(student);$("liveStudentTitle").textContent=student.name;
-  $("liveStudentMeta").textContent=`${status.label} · ${liveSlideLabel(slides,student.current_slide)}`;if(!dialog.open)dialog.showModal();liveViewport.open(liveWorkCache.get(student.id)?.board||null,student.id);
+  $("liveStudentMeta").textContent=`${status.label} · ${liveSlideLabel(slides,student.current_slide)}`;if(!dialog.open)dialog.showModal();showLivePreviewError(student.id);liveViewport.open(liveWorkCache.get(student.id)?.board||null,student.id);
 }
 async function refreshStudentMonitor(slides){
+  const session=state.sessionVersion;
   const {students}=await api(roomPath()+"/students",{token:state.token});lastTeacherStudents=students;const ids=new Set(students.map(student=>student.id));
   for(const id of [...liveWorkCache.keys()])if(!ids.has(id))liveWorkCache.delete(id);
   await Promise.all(students.map(async student=>{
     const version=Number(student.work_version)||0,cached=liveWorkCache.get(student.id);if(version<=0){if(!cached)liveWorkCache.set(student.id,{version:0,board:null});return;}
-    if(cached?.version===version)return;try{const work=await api(roomPath()+"/students/"+student.id+"/work",{token:state.token});liveWorkCache.set(student.id,{version:Number(work.workVersion)||version,board:work.board});}catch{}
+    if(cached?.version===version&&!cached.unavailable)return;
+    try{
+      const work=await api(roomPath()+"/students/"+student.id+"/work",{token:state.token});
+      if(session===state.sessionVersion)liveWorkCache.set(student.id,{version:Number(work.workVersion)||version,board:work.board});
+    }catch{
+      if(session===state.sessionVersion)liveWorkCache.set(student.id,{...cached,unavailable:true});
+    }
   }));
+  if(session!==state.sessionVersion)return;
+  const refreshed=$("studentMonitorRefreshed"),now=new Date();
+  refreshed.dateTime=now.toISOString();
+  refreshed.textContent="Last refreshed "+now.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
+  refreshed.hidden=false;
   const connected=students.filter(student=>liveStatus(student).key!=="disconnected").length;$("studentCount").textContent=students.length?`${connected} connected · ${students.length} joined`:"No students joined";$("monitorEmpty").hidden=students.length>0;
   const cards=students.map(student=>{const status=liveStatus(student),card=document.createElement("button");card.type="button";card.className="student-card";card.setAttribute("aria-label",`Open ${student.name}'s live whiteboard`);
     const head=document.createElement("div");head.className="student-card-head";const left=document.createElement("div"),name=document.createElement("div"),meta=document.createElement("div");name.className="student-card-name";name.textContent=student.name;meta.className="student-card-meta";meta.textContent=liveSlideLabel(slides,student.current_slide);left.append(name,meta);
-    const badge=document.createElement("span");badge.className="student-status "+status.key;badge.textContent=status.label;head.append(left,badge);const canvas=document.createElement("canvas");void renderLiveBoard(canvas,liveWorkCache.get(student.id)?.board,300);card.append(head,canvas);card.onclick=()=>openLiveStudent(student,slides);return card;});
+    const badge=document.createElement("span");badge.className="student-status "+status.key;badge.textContent=status.label;head.append(left,badge);const canvas=document.createElement("canvas");const preview=liveWorkCache.get(student.id);
+    if(preview?.unavailable&&!preview.board){
+      drawEmptyLiveCanvas(canvas,"Live preview unavailable");
+      canvas.setAttribute("aria-label","Live preview unavailable");
+    }else void renderLiveBoard(canvas,preview?.board,300);card.append(head,canvas);card.onclick=()=>openLiveStudent(student,slides);return card;});
   $("studentMonitor").replaceChildren(...cards);updateLiveViewer(slides);
 }
 const liveNavigationHint=$("liveSnipHint").textContent;
@@ -987,6 +1524,7 @@ $("liveSnip").onclick=()=>{
     $("liveSnipHint").textContent="Open a teacher PDF before copying a section.";return;
   }
   const dialog=$("liveViewer"),studentId=dialog.dataset.studentId;
+  const sourceLabel=$("liveStudentMeta").textContent.split(" · ").slice(1).join(" · ");
   if(!liveViewport.selectRegion(async(image,ratio)=>{
     resetLiveSnip();
     if(!image)return;
@@ -994,7 +1532,7 @@ $("liveSnip").onclick=()=>{
       await teacherBoard.placeSnippet(image,ratio);
       if(!dialog.open||dialog.dataset.studentId!==studentId)return;
       setView("teacher","Slide");dialog.close();
-      $("connection").textContent="Click or drag on the teacher page to place the snippet.";
+      $("connection").textContent=`Snippet from ${sourceLabel||"the live slide"}. Click or drag to place it.`;
     }catch(error){$("liveSnipHint").textContent=error.message;}
   })){
     $("liveSnipHint").textContent="Wait for student work to appear before copying.";return;
@@ -1035,12 +1573,16 @@ async function refresh(){
         }catch{/* The next poll can retry. */}
       }
     } else {
-      list($("revealed"),data.slides,slide=>slide.label);
-      filterRevealedSlides();
       const {submissions}=await api(roomPath()+"/submissions",{token:state.token});
       if(version!==state.sessionVersion)return;
       sharedSubmissions=submissions;
       sharedSlideNames=new Map(data.slides.map(slide=>[slide.id,slide.label]));
+      const revealed=$("revealed"),slideKey=JSON.stringify([...sharedSlideNames]);
+      if(revealed.dataset.key!==slideKey){
+        list(revealed,data.slides,slide=>button(slide.label,()=>openSharedSlide(slide.id)));
+        revealed.dataset.key=slideKey;
+      }
+      filterRevealedSlides();
       renderSharedWork();
       await refreshStudentMonitor(data.slides);
     }
@@ -1056,19 +1598,50 @@ async function refresh(){
         $("share").disabled=true;
         workStatus("Class ended. You can still view the current page until you leave.");
       } else notice(error.message);
-    } else $("connection").textContent=error.status===404?"Connection: class unavailable · retrying":"Connection interrupted · retrying";
+    }else{
+      $("connection").textContent=!navigator.onLine?"Connection offline · waiting for network":
+        error.status===404?"Connection: class unavailable · retrying":"Connection interrupted · retrying";
+    }
   } finally{refreshing=false;}
 }
+window.addEventListener("offline",()=>{
+  if(state.room)$("connection").textContent="Connection offline · waiting for network";
+});
+window.addEventListener("online",()=>{
+  if(state.room){
+    $("connection").textContent="Connection restored · reconnecting";
+    void refresh();
+  }
+});
 setInterval(()=>void refresh(),1200);
-let sharedSubmissions=[],sharedSlideNames=new Map(),sharedReviewOrder=[],unreviewedOnly=false;
+let sharedSubmissions=[],sharedSlideNames=new Map(),sharedReviewOrder=[],sharedReviewFilter="all";
 const sharedGroupExpansion=new Map();
+const toggleSharedGroups=$("toggleSharedGroups");
+function syncSharedGroupToggle(){
+  const groups=[...$("inbox").querySelectorAll("details[data-student]")];
+  toggleSharedGroups.hidden=groups.length===0;
+  const label=groups.length&&groups.every(group=>group.open)?"Collapse groups":"Expand groups";
+  if(toggleSharedGroups.textContent!==label)toggleSharedGroups.textContent=label;
+}
+toggleSharedGroups.onclick=()=>{
+  const groups=[...$("inbox").querySelectorAll("details[data-student]")];
+  const open=!groups.every(group=>group.open);
+  for(const group of groups)group.open=open;
+  syncSharedGroupToggle();
+};
 const showAllSubmissions=$("showAllSubmissions"),showUnreviewedSubmissions=$("showUnreviewedSubmissions");
 const startSharedReview=$("startSharedReview");
 startSharedReview.onclick=()=>{
   const item=sharedReviewOrder[0];
-  if(!unreviewedOnly||!item||!state.room)return;
+  if(sharedReviewFilter!=="pending"||!item||!state.room)return;
   void viewSubmission(item,sharedSlideNames.get(item.slide),startSharedReview);
 };
+function openSharedSlide(slideId){
+  sharedSlideFilter.value=String(slideId);
+  renderSharedWork();
+  if($("sharedPanel").hidden)$("sharedPanelToggle").click();
+  sharedSlideFilter.focus({preventScroll:true});
+}
 const sharedSlideFilter=$("sharedSlideFilter");
 sharedSlideFilter.onchange=renderSharedWork;
 const sharedStudentSearch=$("sharedStudentSearch");
@@ -1077,20 +1650,34 @@ const clearSharedWorkFilters=$("clearSharedWorkFilters");
 function resetSharedWorkFilters(){
   sharedStudentSearch.value="";
   sharedSlideFilter.value="";
-  unreviewedOnly=false;
+  sharedReviewFilter="all";
 }
 clearSharedWorkFilters.onclick=()=>{
   resetSharedWorkFilters();
   renderSharedWork();
   sharedStudentSearch.focus({preventScroll:true});
 };
-for(const [control,unreviewed] of [[showAllSubmissions,false],[showUnreviewedSubmissions,true]]){
+const showReviewedSubmissions=$("showReviewedSubmissions");
+const showDraftSubmissions=$("showDraftSubmissions");
+for(const [control,filter] of [[showAllSubmissions,"all"],[showUnreviewedSubmissions,"pending"],[showReviewedSubmissions,"reviewed"],[showDraftSubmissions,"drafts"]]){
   control.onclick=()=>{
-    unreviewedOnly=unreviewed;
+    sharedReviewFilter=filter;
     renderSharedWork();
   };
 }
+function needsSharedFeedback(item){
+  return !item.feedback_time||item.time>item.feedback_time;
+}
+function updateSharedReviewCount(count){
+  const control=$("sharedPanelToggle"),badge=$("sharedWorkReviewCount");
+  badge.hidden=count===0;
+  if(badge.textContent!==String(count))badge.textContent=String(count);
+  const label=count?`Shared work, ${count} to review`:"Shared work";
+  if(control.getAttribute("aria-label")!==label)control.setAttribute("aria-label",label);
+}
+const sharedReviewLabels={all:"All shared work",pending:"Needs feedback",reviewed:"Reviewed",drafts:"Feedback drafts"};
 function renderSharedWork(){
+  updateSharedReviewCount(sharedSubmissions.filter(needsSharedFeedback).length);
   const inbox=$("inbox"),empty=$("shareEmpty");
   const slideKey=JSON.stringify([...sharedSlideNames]);
   if(sharedSlideFilter.dataset.key!==slideKey){
@@ -1106,22 +1693,44 @@ function renderSharedWork(){
   sharedSlideFilter.disabled=sharedSlideNames.size===0;
   const selectedSlide=sharedSlideFilter.value;
   const studentQuery=sharedStudentSearch.value.trim().toLowerCase();
-  clearSharedWorkFilters.hidden=!unreviewedOnly&&!selectedSlide&&!sharedStudentSearch.value;
+  const clearableFilters=[
+    sharedReviewFilter!=="all"&&"review status",
+    selectedSlide&&"slide",
+    sharedStudentSearch.value&&"student search"
+  ].filter(Boolean);
+  clearSharedWorkFilters.hidden=clearableFilters.length===0;
+  const clearLabel=`Clear filters (${clearableFilters.length})`;
+  const clearDescription=`Clear filters: ${clearableFilters.join(", ")}`;
+  if(clearSharedWorkFilters.textContent!==clearLabel)clearSharedWorkFilters.textContent=clearLabel;
+  if(clearSharedWorkFilters.title!==clearDescription){
+    clearSharedWorkFilters.title=clearDescription;
+    clearSharedWorkFilters.setAttribute("aria-label",clearDescription);
+  }
   const matching=sharedSubmissions.filter(item=>
     (!selectedSlide||String(item.slide)===selectedSlide)&&
     (!studentQuery||item.name.toLowerCase().includes(studentQuery)));
-  const unreviewed=matching.filter(item=>!item.feedback_time||item.time>item.feedback_time);
-  const items=unreviewedOnly?unreviewed:matching;
-  startSharedReview.hidden=!unreviewedOnly||items.length===0;
-  const label=`Needs feedback (${unreviewed.length})`;
+  const unreviewed=matching.filter(needsSharedFeedback);
+  const reviewed=matching.filter(item=>item.feedback_time&&item.feedback_time>=item.time);
+  const drafts=matching.filter(item=>feedbackDrafts.has(feedbackSaveKey(state.room,item.id)));
+  const items=sharedReviewFilter==="pending"?unreviewed:
+    sharedReviewFilter==="reviewed"?reviewed:sharedReviewFilter==="drafts"?drafts:matching;
+  const draftLabel=`Feedback drafts (${drafts.length})`;
+  if(showDraftSubmissions.textContent!==draftLabel)showDraftSubmissions.textContent=draftLabel;
+  showDraftSubmissions.setAttribute("aria-pressed",String(sharedReviewFilter==="drafts"));
+  const reviewedLabel=`Reviewed (${reviewed.length})`;
+  if(showReviewedSubmissions.textContent!==reviewedLabel)showReviewedSubmissions.textContent=reviewedLabel;
+  startSharedReview.hidden=sharedReviewFilter!=="pending"||items.length===0;
+  const updated=unreviewed.filter(item=>item.feedback_time).length;
+  const label=`Needs feedback (${unreviewed.length}${updated? `, ${updated} updated`:""})`;
   if(showUnreviewedSubmissions.textContent!==label)showUnreviewedSubmissions.textContent=label;
-  showAllSubmissions.setAttribute("aria-pressed",String(!unreviewedOnly));
-  showUnreviewedSubmissions.setAttribute("aria-pressed",String(unreviewedOnly));
-  const key=JSON.stringify([state.room,unreviewedOnly,selectedSlide,!!studentQuery,!!matching.length,items.map(item=>[item,sharedSlideNames.get(item.slide)])]);
+  showAllSubmissions.setAttribute("aria-pressed",String(sharedReviewFilter==="all"));
+  showUnreviewedSubmissions.setAttribute("aria-pressed",String(sharedReviewFilter==="pending"));
+  showReviewedSubmissions.setAttribute("aria-pressed",String(sharedReviewFilter==="reviewed"));
+  const key=JSON.stringify([state.room,sharedReviewFilter,selectedSlide,!!studentQuery,!!matching.length,items.map(item=>[item,sharedSlideNames.get(item.slide),feedbackDrafts.has(feedbackSaveKey(state.room,item.id))])]);
   if(inbox.dataset.key===key)return;
   inbox.dataset.key=key;
   empty.hidden=items.length>0;
-  empty.textContent=matching.length?"All shared work has feedback."
+  empty.textContent=matching.length?(sharedReviewFilter==="drafts"?"No unsent feedback drafts match these filters.":sharedReviewFilter==="reviewed"?"No current submissions have feedback.":"All shared work has feedback.")
     :studentQuery?"No shared work matches this student search."
     :selectedSlide?"No work has been shared for this slide.":"Student pages appear here when shared.";
   for(const details of inbox.querySelectorAll("details"))sharedGroupExpansion.set(details.dataset.student,details.open);
@@ -1133,14 +1742,21 @@ function renderSharedWork(){
     if(!groups.has(student))groups.set(student,[]);
     groups.get(student).push(item);
   }
+  const studentCount=$("sharedStudentCount");
+  const slideLabel=sharedSlideFilter.selectedOptions[0]?.textContent||"All slides";
+  const reviewLabel=sharedReviewLabels[sharedReviewFilter];
+  const countLabel=`${groups.size} student${groups.size===1?"":"s"} · ${slideLabel} · ${reviewLabel}`;
+  studentCount.hidden=items.length===0;
+  if(studentCount.textContent!==countLabel)studentCount.textContent=countLabel;
   sharedReviewOrder=[...groups.values()].flat();
   inbox.replaceChildren(...[...groups].map(([student,submissions])=>{
     const details=document.createElement("details"),summary=document.createElement("summary"),entries=document.createElement("ul");
     details.dataset.student=student;
+    details.ontoggle=syncSharedGroupToggle;
     details.open=sharedGroupExpansion.get(student)??(groups.size===1);
     summary.textContent=`${submissions[0].name} (${submissions.length})`;
-    const pending=submissions.filter(item=>!item.feedback_time).length;
-    if(pending&&!unreviewedOnly){
+    const pending=submissions.filter(needsSharedFeedback).length;
+    if(pending&&sharedReviewFilter!=="pending"){
       const badge=document.createElement("span");
       badge.className="shared-pending-count";
       badge.textContent=`${pending} to review`;
@@ -1150,35 +1766,68 @@ function renderSharedWork(){
     list(entries,submissions,item=>{
       const slide=sharedSlideNames.get(item.slide)||"Slide";
       const time=new Date(item.time).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});
-      const action=button(`${slide} · ${time}${item.feedback_time?(item.time>item.feedback_time?" · Updated":" · Reviewed"):""}`,event=>void viewSubmission(item,slide,event.currentTarget));
+      const action=button(`${slide} · ${time}${item.feedback_time?(item.time>item.feedback_time?" · Updated after feedback":" · Reviewed"):""}`,event=>void viewSubmission(item,slide,event.currentTarget));
+      if(feedbackDrafts.has(feedbackSaveKey(state.room,item.id)))action.append(" · Feedback draft");
       action.dataset.inboxFocus="submission:"+item.id;
       return action;
     });
     details.append(summary,entries);
     return details;
   }));
+  syncSharedGroupToggle();
   if(focusKey)focusSharedWork(focusKey);
   syncSubmissionNavigation();
 }
-function focusSharedWork(key){
+function focusSharedWork(key,{reveal=false}={}){
   const same=[...$("inbox").querySelectorAll("[data-inbox-focus]")].find(element=>element.dataset.inboxFocus===key);
-  (same||(unreviewedOnly?showUnreviewedSubmissions:showAllSubmissions)).focus({preventScroll:true});
+  const target=same||(sharedReviewFilter==="pending"?showUnreviewedSubmissions:
+    sharedReviewFilter==="reviewed"?showReviewedSubmissions:showAllSubmissions);
+  if(reveal&&same){
+    const group=same.closest("details");
+    if(group)group.open=true;
+    same.scrollIntoView({block:"nearest",inline:"nearest"});
+  }
+  target.focus({preventScroll:true});
 }
 let submissionDocument,submissionGeneration=0,activeSubmission=null,submissionLoading=false,submissionOpener=null;
-const nextSubmissionButton=$("nextSubmission");
-function nextSharedSubmission(){
+const previousSubmissionButton=$("previousSubmission"),nextSubmissionButton=$("nextSubmission");
+function adjacentSharedSubmission(offset){
   if(!state.room||!activeSubmission||submissionLoading)return null;
   const index=sharedReviewOrder.findIndex(item=>item.id===activeSubmission.id);
-  const next=sharedReviewOrder[index+1];
-  return next&&sharedSubmissions.find(item=>item.id===next.id);
+  if(index<0)return null;
+  const adjacent=sharedReviewOrder[index+offset];
+  return adjacent&&sharedSubmissions.find(item=>item.id===adjacent.id);
 }
 function syncSubmissionNavigation(){
-  nextSubmissionButton.setAttribute("aria-disabled",String(!nextSharedSubmission()));
+  for(const [control,offset,label] of [
+    [previousSubmissionButton,-1,"Previous submission"],
+    [nextSubmissionButton,1,"Next submission"]
+  ]){
+    const item=adjacentSharedSubmission(offset);
+    const name=item?.name?.trim();
+    control.setAttribute("aria-disabled",String(!item));
+    if(name){
+      control.title=`${label}: ${name}`;
+      control.setAttribute("aria-label",control.title);
+    }else{
+      control.removeAttribute("title");
+      control.removeAttribute("aria-label");
+    }
+  }
+  const position=$("submissionReviewPosition");
+  const index=sharedReviewOrder.findIndex(item=>item.id===activeSubmission?.id);
+  position.hidden=!activeSubmission||submissionLoading;
+  const queueStatus=!sharedReviewOrder.length?"No submissions in this queue":
+    index<0?"Submission outside this queue":`${index+1} of ${sharedReviewOrder.length}`;
+  const label=`${sharedReviewLabels[sharedReviewFilter]} · ${queueStatus}`;
+  if(position.textContent!==label)position.textContent=label;
 }
-nextSubmissionButton.onclick=()=>{
-  const next=nextSharedSubmission();
-  if(next)void viewSubmission(next,sharedSlideNames.get(next.slide),submissionOpener);
-};
+for(const [control,offset] of [[previousSubmissionButton,-1],[nextSubmissionButton,1]]){
+  control.onclick=()=>{
+    const item=adjacentSharedSubmission(offset);
+    if(item)void viewSubmission(item,sharedSlideNames.get(item.slide),submissionOpener);
+  };
+}
 const savingFeedback=new Map(),feedbackDrafts=new Map();
 const feedbackSaveKey=(room,id)=>`${room}:${id}`;
 function updateStudentFeedback(){
@@ -1191,6 +1840,7 @@ function updateStudentFeedback(){
     if(readAt>studentFeedbackReadAt){
       studentFeedbackReadAt=readAt;
       if(state.room)store.set("paperdesk.feedback.seen."+state.room,readAt);
+      syncSlideSelection();
     }
   }
   const unread=latestStudentFeedback.filter(item=>item.feedback_time>studentFeedbackReadAt).length;
@@ -1240,14 +1890,24 @@ function renderStudentFeedback(dialog){
   }
   if(focused)[...list.querySelectorAll("button")].find(action=>action.dataset.feedbackId===focused)?.focus({preventScroll:true});
 }
-$("studentFeedback").onclick=()=>{
-  feedbackCurrentSlideOnly.checked=false;
+function openStudentFeedback(currentOnly){
+  feedbackCurrentSlideOnly.checked=currentOnly;
   feedbackCurrentSlideOnly.parentElement.hidden=state.current===null;
   $("studentFeedbackDialog").showModal();
   updateStudentFeedback();
-};
+}
+$("studentFeedback").onclick=()=>openStudentFeedback(false);
+$("currentSlideFeedback").onclick=()=>openStudentFeedback(true);
 function syncFeedbackEditor(){
   syncSubmissionNavigation();
+  const deliveredAt=$("feedbackDeliveredAt");
+  const time=new Date(activeSubmission?.feedback_time??NaN);
+  deliveredAt.hidden=!activeSubmission?.participant_id||!Number.isFinite(time.getTime());
+  if(!deliveredAt.hidden){
+    deliveredAt.dateTime=time.toISOString();
+    const label="Feedback sent "+time.toLocaleString([], {dateStyle:"medium",timeStyle:"short"});
+    if(deliveredAt.textContent!==label)deliveredAt.textContent=label;
+  }
   const pending=activeSubmission&&savingFeedback.has(feedbackSaveKey(state.room,activeSubmission.id));
   const disabled=!state.room||!activeSubmission||submissionLoading||pending;
   for(const id of ["feedbackRating","feedbackComment","saveFeedback"])$(id).disabled=disabled;
@@ -1266,18 +1926,30 @@ function updateFeedbackDraft(){
   const key=feedbackSaveKey(state.room,activeSubmission.id);
   const draft=feedbackEditorValue();
   const changed=draft.rating!==(activeSubmission.rating||"")||draft.comment!==(activeSubmission.comment||"");
+  const hadDraft=feedbackDrafts.has(key);
   if(changed)feedbackDrafts.set(key,draft);
   else feedbackDrafts.delete(key);
+  if(hadDraft!==changed)renderSharedWork();
   const status=changed?"Draft kept in this tab.":"";
   if($("feedbackStatus").textContent!==status)$("feedbackStatus").textContent=status;
   syncFeedbackEditor();
 }
 $("feedbackRating").onchange=updateFeedbackDraft;
 $("feedbackComment").oninput=updateFeedbackDraft;
+$("viewer").addEventListener("keydown",event=>{
+  if(event.defaultPrevented||event.isComposing||event.repeat||event.code!=="KeyF"||
+    !event.altKey||!event.shiftKey||event.ctrlKey||event.metaKey)return;
+  const field=$("feedbackComment");
+  if(field.disabled)return;
+  event.preventDefault();
+  $("submissionFeedback").open=true;
+  field.focus();
+});
 $("discardFeedbackDraft").onclick=()=>{
   if(!activeSubmission)return;
   fillFeedbackEditor(activeSubmission);
   updateFeedbackDraft();
+  $("feedbackStatus").textContent="Feedback draft discarded.";
   $("feedbackComment").focus();
 };
 $("saveFeedback").onclick=async()=>{
@@ -1302,6 +1974,7 @@ $("saveFeedback").onclick=async()=>{
       Object.assign(activeSubmission,body,{feedback_time:result.feedback_time});
       $("feedbackStatus").textContent=result.delivered?"Feedback sent privately.":"Saved for teacher only: this older submission has no student ID.";
     }
+    if(sameSession())renderSharedWork();
   }catch(error){
     if(viewingThisSubmission())$("feedbackStatus").textContent=error.message;
   }finally{
@@ -1317,12 +1990,30 @@ async function viewSubmission(item,slide,opener){
   const key=feedbackSaveKey(state.room,item.id);
   const pending=savingFeedback.get(key),draft=feedbackDrafts.get(key);
   fillFeedbackEditor(pending||draft||item);
-  $("feedbackStatus").textContent=pending?"Sending feedback…":draft?"Draft kept in this tab.":"";
+  const olderFeedback=item.feedback_time&&item.time>item.feedback_time;
+  $("feedbackStatus").textContent=pending?"Sending feedback…":draft?"Draft kept in this tab.":
+    olderFeedback?"Existing feedback applies to an earlier version of this work.":"";
   $("submissionBoard").setAttribute("aria-busy","true");
   syncFeedbackEditor();
   let nextDoc;
   try {
-    $("submissionTitle").textContent=item.name+" · "+(slide||"Slide");
+    const option=Array.from(sharedSlideFilter.options).find(option=>option.value===String(item.slide));
+    const heading=$("submissionTitle");
+    heading.textContent=item.name+" · "+(option?.textContent||slide||"Slide");
+    heading.title=heading.textContent;
+    const originalShare=$("submissionOriginalShare");
+    const originalTime=new Date(item.original_share_time??NaN);
+    const hasOriginalTime=Number.isFinite(originalTime.getTime());
+    originalShare.hidden=!olderFeedback&&!(hasOriginalTime&&item.time>item.original_share_time);
+    originalShare.replaceChildren();
+    if(!originalShare.hidden){
+      if(hasOriginalTime){
+        const timestamp=document.createElement("time");
+        timestamp.dateTime=originalTime.toISOString();
+        timestamp.textContent=originalTime.toLocaleString([], {dateStyle:"medium",timeStyle:"short"});
+        originalShare.append("Originally shared ",timestamp);
+      }else originalShare.textContent="Original share time unavailable.";
+    }
     $("submissionStatus").textContent="Loading shared work…";$("submissionSnip").disabled=true;
     if(!$("viewer").open){
       submissionOpener=opener;
@@ -1374,6 +2065,7 @@ $("submissionFit").onclick=()=>submissionBoard.fit();
 $("submissionSnip").onclick=()=>{
   if(!teacherBoard.getSource()){ $("submissionStatus").textContent="Open a teacher PDF before copying a section.";return;}
   $("submissionStatus").textContent="Drag a rectangle over the work to copy. Escape cancels.";
+  const sourceSlide=sharedSlideNames.get(activeSubmission?.slide)||"Shared slide";
   submissionBoard.selectRegion(async region=>{
     const version=submissionGeneration;
     try{
@@ -1382,20 +2074,25 @@ $("submissionSnip").onclick=()=>{
       if(version!==submissionGeneration)return;
       await teacherBoard.placeSnippet(image,region.width/region.height);
       $("viewer").close();
-      $("connection").textContent="Click or drag on the teacher page to place the snippet.";
+      $("connection").textContent=`Snippet from ${sourceSlide}. Click or drag to place it.`;
     }catch(error){$("submissionStatus").textContent=error.message;}
   });
 };
 $("viewer").onclose=()=>{
+  const reviewKey=activeSubmission?"submission:"+activeSubmission.id:null;
   submissionGeneration++;activeSubmission=null;submissionLoading=false;
   submissionBoard.cancelSelection();
   const opener=submissionOpener;
   submissionOpener=null;
-  if(opener&&!opener.isConnected&&!$("sharedPanel").hidden)focusSharedWork(opener.dataset.inboxFocus);
+  if(reviewKey&&!$("sharedPanel").hidden)focusSharedWork(reviewKey,{reveal:true});
+  else if(opener?.isConnected)opener.focus({preventScroll:true});
 };
 
 async function updateStudent(slides) {
   const changed=slides.length!==state.slides.length;
+  if(slides.length>state.slides.length&&studentSlidesPanel.hidden){
+    unviewedReveal=slides.at(-1).id;
+  }
   state.slides=slides;
   if(changed) paintSlideList();
   $("waiting").hidden=slides.length>0;
@@ -1410,40 +2107,114 @@ function downloadNamePart(value){
   return value.normalize("NFC").replace(/[^\p{L}\p{M}\p{N}]+/gu,"-").replace(/^-|-$/g,"").slice(0,60).replace(/-$/,"");
 }
 const localNoteDrafts=new Map();
+function warnBeforeLosingNote(event){
+  event.preventDefault();
+  event.returnValue=true;
+}
+function syncNoteUnloadWarning(){
+  if([...localNoteDrafts.values()].some(note=>note.trim())){
+    window.addEventListener("beforeunload",warnBeforeLosingNote);
+  }else{
+    window.removeEventListener("beforeunload",warnBeforeLosingNote);
+  }
+}
 let activeStudentNote=null;
 const studentNoteKey=id=>`${workKey(id)}.notes.${state.participant.id}`;
 function readStudentNote(key){
   const saved=localNoteDrafts.get(key)??store.get(key,"");
   return typeof saved==="string"?saved:"";
 }
-$("openStudentNotes").onclick=()=>{
+const studentNotesInput=$("studentNotes");
+function updateStudentNotesCount(){
+  const length=studentNotesInput.value.length,limit=studentNotesInput.maxLength;
+  $("studentNotesCount").textContent=`${length} / ${limit} characters`;
+  const warning=$("studentNotesLimit");
+  const message=length>=limit?"Character limit reached. Delete some text to add more.":"";
+  if(warning.textContent!==message)warning.textContent=message;
+}
+function syncStudentNoteStatus(){
+  const text=studentNotesInput.value.trim();
+  const tabOnly=localNoteDrafts.has(activeStudentNote);
+  const graphSlide=state.slides.some(slide=>slide.id===state.current&&slide.graph);
+  const emptyNote=graphSlide?"No notes for this graph yet.":"No note for this slide.";
+  const label=tabOnly
+    ?(text?"Storage unavailable. Download this note before closing or reloading the tab.":"Note is blank in this tab. The previously saved note may still be in this browser.")
+    :(text?"Saved in this browser.":emptyNote);
+  const status=$("studentNotesStatus");
+  if(status.textContent!==label)status.textContent=label;
+}
+let studentNotesLauncher=null;
+function openStudentNotes(event){
   if(!state.room||!state.participant||state.current===null||studentLoadingSlide!==null)return;
+  studentNotesLauncher=event.currentTarget;
   activeStudentNote=studentNoteKey(state.current);
   $("studentNotesTitle").textContent=`My notes · ${$("workTitle").textContent}`;
-  $("studentNotes").value=readStudentNote(activeStudentNote);
+  studentNotesInput.value=readStudentNote(activeStudentNote);
+  updateStudentNotesCount();
   const slide=state.slides.find(item=>item.id===state.current);
   const slideDownload=$("downloadCurrentSlideNotes");
   slideDownload.disabled=!slide;
   slideDownload.onclick=()=>{if(slide&&activeStudentNote)downloadStudentNotes([slide],slide);};
-  $("studentNotesStatus").textContent=localNoteDrafts.has(activeStudentNote)?"Kept in this tab only.":"";
+  syncStudentNoteStatus();
   $("studentNotesDialog").showModal();
-};
-$("studentNotes").oninput=event=>{
+}
+$("openStudentNotes").onclick=openStudentNotes;
+$("openNotesFromKeyboardHelp").onclick=openStudentNotes;
+studentNotesInput.oninput=()=>{
   if(!activeStudentNote)return;
-  const value=event.currentTarget.value;
+  updateStudentNotesCount();
+  const value=studentNotesInput.value;
   const saved=store.set(activeStudentNote,value);
   if(saved)localNoteDrafts.delete(activeStudentNote);
   else localNoteDrafts.set(activeStudentNote,value);
-  const status=saved?"Saved in this browser.":"Storage unavailable. Kept in this tab only.";
-  if($("studentNotesStatus").textContent!==status)$("studentNotesStatus").textContent=status;
+  syncNoteUnloadWarning();
+  syncStudentNoteStatus();
 };
-$("studentNotesDialog").onclose=()=>{activeStudentNote=null;syncSlideSelection();};
+$("copyStudentNote").onclick=async()=>{
+  const text=studentNotesInput.value;
+  const note=activeStudentNote;
+  const status=$("studentNotesStatus");
+  if(!note||!text.trim()){status.textContent="Add a note before copying.";return;}
+  try{
+    await navigator.clipboard.writeText(text);
+    if(activeStudentNote===note)status.textContent="Note copied.";
+  }catch{
+    if(activeStudentNote!==note)return;
+    studentNotesInput.focus({preventScroll:true});
+    studentNotesInput.select();
+    status.textContent="Note selected. Use your device’s copy command.";
+  }
+};
+$("studentNotesDialog").addEventListener("keydown",event=>{
+  if(event.defaultPrevented||event.isComposing||event.repeat||event.code!=="KeyC"||
+    !event.altKey||!event.shiftKey||event.ctrlKey||event.metaKey)return;
+  event.preventDefault();
+  $("copyStudentNote").click();
+});
+$("studentNotesDialog").onclose=()=>{
+  activeStudentNote=null;
+  const launcher=studentNotesLauncher;
+  studentNotesLauncher=null;
+  syncSlideSelection();
+  if(!launcher)return;
+  if(launcher.isConnected&&!launcher.disabled&&launcher.getClientRects().length){
+    launcher.focus({preventScroll:true});
+    return;
+  }
+  const fallback=launcher.id==="openNotesFromKeyboardHelp"
+    ?$("studentSlidesToggle")
+    :launcher.closest("details")?.querySelector("summary");
+  fallback?.focus({preventScroll:true});
+};
 $("downloadStudentNotes").onclick=()=>downloadStudentNotes(state.slides);
 function downloadStudentNotes(slides,onlySlide){
   if(!state.room||!state.participant)return;
+  const revealNumbers=new Map(state.slides.map((slide,index)=>[slide.id,index+1]));
   const entries=slides.flatMap(slide=>{
     const note=readStudentNote(studentNoteKey(slide.id)).trim();
-    return note?[`${slide.label}\n${note}`]:[];
+    const number=revealNumbers.get(slide.id);
+    const heading=number?`Reveal ${number} · ${slide.label}`:slide.label;
+    return note?[`${heading}\n${note}`]:[];
   });
   if(!entries.length){
     $("studentNotesStatus").textContent="Add a note before downloading.";
@@ -1466,19 +2237,58 @@ const studentNotesFilter=$("studentNotesFilter");
 studentNotesFilter.onchange=syncSlideSelection;
 const studentFeedbackFilter=$("studentFeedbackFilter");
 studentFeedbackFilter.onchange=syncSlideSelection;
+const studentUnreadFeedbackFilter=$("studentUnreadFeedbackFilter");
+studentUnreadFeedbackFilter.onchange=syncSlideSelection;
+function studentSlideSearchText(value){
+  return value.toLowerCase().normalize("NFD").replace(/\p{M}/gu,"");
+}
 const studentSlideSearch=$("studentSlideSearch");
-studentSlideSearch.oninput=syncSlideSelection;
+const studentSlideSearchSessionKey="paperdesk.classroom.activeSlideSearch";
+function clearRememberedStudentSlideSearch(){
+  try{sessionStorage.removeItem(studentSlideSearchSessionKey);}catch{/* Session storage may be disabled. */}
+}
+function rememberStudentSlideSearch(){
+  const query=studentSlideSearch.value;
+  if(!query){clearRememberedStudentSlideSearch();return;}
+  if(!state.room||!state.participant)return;
+  try{
+    sessionStorage.setItem(studentSlideSearchSessionKey,JSON.stringify({room:state.room,participant:state.participant.id,query}));
+  }catch{/* Slide search still works without session storage. */}
+}
+function restoreStudentSlideSearch(){
+  try{
+    const saved=JSON.parse(sessionStorage.getItem(studentSlideSearchSessionKey));
+    if(saved?.room===state.room&&saved.participant===state.participant?.id&&typeof saved.query==="string"){
+      studentSlideSearch.value=saved.query;
+    }else clearRememberedStudentSlideSearch();
+  }catch{clearRememberedStudentSlideSearch();}
+}
+studentSlideSearch.oninput=()=>{
+  rememberStudentSlideSearch();
+  syncSlideSelection();
+};
+const clearStudentSlideSearch=$("clearStudentSlideSearch");
+clearStudentSlideSearch.onclick=()=>{
+  studentSlideSearch.value="";
+  rememberStudentSlideSearch();
+  syncSlideSelection();
+  studentSlideSearch.focus({preventScroll:true});
+};
 const clearStudentSlideFilters=$("clearStudentSlideFilters");
 function resetStudentSlideFilters(){
   studentSlideSearch.value="";
   studentBookmarkFilter.checked=false;
   studentNotesFilter.checked=false;
   studentFeedbackFilter.checked=false;
+  studentUnreadFeedbackFilter.checked=false;
 }
 clearStudentSlideFilters.onclick=()=>{
   resetStudentSlideFilters();
+  rememberStudentSlideSearch();
   syncSlideSelection();
-  studentSlideSearch.focus({preventScroll:true});
+  const current=visibleCurrentSlideButton();
+  current?.scrollIntoView({block:"nearest",inline:"nearest"});
+  (current??studentSlideSearch).focus({preventScroll:true});
 };
 let studentBookmarks=new Set();
 const studentBookmarksKey=()=>`paperdesk.classroom.bookmarks.${state.room}.${state.participant?.id}`;
@@ -1492,17 +2302,31 @@ bookmarkSlideButton.onclick=()=>{
   syncSlideSelection();
 };
 const studentSlidesPanel=$("studentSlidesPanel"),studentSlidesToggle=$("studentSlidesToggle");
+let unviewedReveal=null;
 function setStudentSlidesOpen(open){
+  if(open)unviewedReveal=null;
   studentSlidesPanel.hidden=!open;
   studentSlidesPanel.parentElement.toggleAttribute("data-slides-hidden",!open);
   studentSlidesToggle.setAttribute("aria-expanded",String(open));
-  studentSlidesToggle.textContent=open?"Hide slides":"Show slides";
+  syncStudentSlidesToggle(state.slides.findIndex(slide=>slide.id===state.current));
+}
+function syncStudentSlidesToggle(index){
+  const total=state.slides.length;
+  const label=!studentSlidesPanel.hidden?"Hide slides":index>=0?
+    `Show slides · ${index+1} of ${total}`:total>0?`Show slides (${total})`:"Show slides";
+  if(unviewedReveal===state.current)unviewedReveal=null;
+  const display=unviewedReveal!==null&&studentSlidesPanel.hidden?`${label} · New`:label;
+  if(studentSlidesToggle.textContent!==display)studentSlidesToggle.textContent=display;
+}
+function visibleCurrentSlideButton(){
+  return studentSlideList.querySelector('li:not([hidden]) button[data-slide-id][aria-pressed="true"]');
 }
 const studentSlidesPreference="paperdesk.classroom.studentSlidesOpen";
 studentSlidesToggle.onclick=()=>{
   const open=studentSlidesPanel.hidden;
   setStudentSlidesOpen(open);
   store.set(studentSlidesPreference,open);
+  if(open)visibleCurrentSlideButton()?.scrollIntoView({block:"nearest",inline:"nearest"});
 };
 studentSlideList.onkeydown=event=>{
   if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||event.isComposing)return;
@@ -1542,77 +2366,154 @@ function paintSlideList(){
   }
 }
 function syncSlideSelection(){
+  syncStudentShareLabel();
+  const hasCurrentNote=!!state.participant&&state.current!==null&&
+    Boolean(readStudentNote(studentNoteKey(state.current)).trim());
+  $("currentSlideNote").hidden=!hasCurrentNote;
   bookmarkSlideButton.setAttribute("aria-pressed",String(studentBookmarks.has(String(state.current))));
-  studentSlideSearch.hidden=$("studentSlideFilters").hidden=state.slides.length===0;
-  const query=studentSlideSearch.value.trim().toLowerCase();
+  const bookmarkCount=state.slides.filter(slide=>studentBookmarks.has(String(slide.id))).length;
+  const bookmarkLabel=`Bookmark slide (${bookmarkCount})`;
+  if(bookmarkSlideButton.textContent!==bookmarkLabel)bookmarkSlideButton.textContent=bookmarkLabel;
+  bookmarkSlideButton.setAttribute("aria-label",`Bookmark slide (${bookmarkCount} bookmarked in this class)`);
+  const firstBookmark=state.slides.find(slide=>studentBookmarks.has(String(slide.id)));
+  const jumpToBookmark=$("firstBookmarkedSlide");
+  jumpToBookmark.hidden=!firstBookmark;
+  jumpToBookmark.onclick=()=>{
+    if(firstBookmark&&studentLoadingSlide===null&&firstBookmark.id!==state.current)void loadSlide(firstBookmark);
+  };
+  const noSlides=state.slides.length===0;
+  $("studentSlideSearchControl").hidden=$("studentSlideFilters").hidden=$("studentBookmarkFilterLabel").hidden=noSlides;
+  clearStudentSlideSearch.hidden=!studentSlideSearch.value;
+  const query=studentSlideSearchText(studentSlideSearch.value.trim());
   const bookmarkedOnly=studentBookmarkFilter.checked;
   const notesOnly=studentNotesFilter.checked&&!!state.participant;
   const feedbackOnly=studentFeedbackFilter.checked;
+  const unreadFeedbackOnly=studentUnreadFeedbackFilter.checked;
+  const slidesWithUnreadFeedback=new Set(latestStudentFeedback
+    .filter(item=>item.feedback_time>studentFeedbackReadAt).map(item=>String(item.slide)));
   const slidesWithFeedback=new Set(latestStudentFeedback.map(item=>String(item.slide)));
-  let visibleCount=0;
-  for(const link of $("studentSlides").querySelectorAll("button")){
-    link.setAttribute("aria-pressed",String(link.dataset.slideId===String(state.current)));
+  $("currentSlideFeedback").hidden=!slidesWithFeedback.has(String(state.current));
+  const revealQuery=query.match(/^(?:#\s*|reveal\s+)?(\d+)$/);
+  const revealNumber=revealQuery?Number(revealQuery[1]):null;
+  let visibleCount=0,currentSlideExclusions=[];
+  for(const [index,link] of studentSlideList.querySelectorAll("button[data-slide-id]").entries()){
+    const current=link.dataset.slideId===String(state.current);
+    link.setAttribute("aria-pressed",String(current));
     const bookmarked=studentBookmarks.has(link.dataset.slideId);
     const hasNotes=!!state.participant&&!!readStudentNote(studentNoteKey(link.dataset.slideId)).trim();
     const hasFeedback=slidesWithFeedback.has(link.dataset.slideId);
-    link.parentElement.hidden=(notesOnly&&!hasNotes)||(bookmarkedOnly&&!bookmarked)||
-      (feedbackOnly&&!hasFeedback)||!link.textContent.toLowerCase().includes(query);
+    const title=state.slides[index].label;
+    const showRevealNumber=bookmarked&&(bookmarkedOnly||!!query);
+    const rowLabel=showRevealNumber?`#${index+1} · ${title}`:title;
+    if(link.textContent!==rowLabel)link.textContent=rowLabel;
+    const matchesSearch=studentSlideSearchText(title).includes(query)||revealNumber===index+1;
+    const exclusions=[];
+    if(!matchesSearch)exclusions.push("slide search");
+    if(bookmarkedOnly&&!bookmarked)exclusions.push("Bookmarked only");
+    if(notesOnly&&!hasNotes)exclusions.push("With my notes");
+    if(feedbackOnly&&!hasFeedback)exclusions.push("With feedback");
+    if(unreadFeedbackOnly&&!slidesWithUnreadFeedback.has(link.dataset.slideId))exclusions.push("Unread feedback");
+    if(current)currentSlideExclusions=exclusions;
+    link.parentElement.hidden=exclusions.length>0;
     if(!link.parentElement.hidden)visibleCount++;
     link.toggleAttribute("data-bookmarked",bookmarked);
     link.toggleAttribute("data-has-feedback",hasFeedback);
     link.toggleAttribute("data-has-notes",hasNotes);
     if(bookmarked||hasFeedback||hasNotes){
-      const label=[link.textContent,bookmarked?"bookmarked":"",hasNotes?"personal notes available":"",hasFeedback?"teacher feedback available":""].filter(Boolean).join(", ");
+      const label=[title,showRevealNumber?`reveal ${index+1}`:"",bookmarked?"bookmarked":"",hasNotes?"personal notes available":"",hasFeedback?"teacher feedback available":""].filter(Boolean).join(", ");
       if(link.getAttribute("aria-label")!==label)link.setAttribute("aria-label",label);
     }else link.removeAttribute("aria-label");
   }
-  const empty=$("studentBookmarksEmpty");
-  const checkedFilters=[bookmarkedOnly,notesOnly,feedbackOnly].filter(Boolean).length;
+  const results=$("studentSlideResults");
+  const checkedFilters=[bookmarkedOnly,notesOnly,feedbackOnly,unreadFeedbackOnly].filter(Boolean).length;
   const summary=$("studentSlideFiltersSummary");
-  const filterLabel=checkedFilters?`Filters (${checkedFilters})`:"Filters";
+  const otherFilters=checkedFilters-Number(bookmarkedOnly);
+  const filterLabel=otherFilters?`More filters (${otherFilters})`:"More filters";
   if(summary.textContent!==filterLabel)summary.textContent=filterLabel;
   const activeFilters=checkedFilters+Number(Boolean(query));
+  $("studentSlideKeyboardHint").hidden=visibleCount<2;
   clearStudentSlideFilters.hidden=state.slides.length===0||activeFilters===0;
-  empty.hidden=activeFilters===0||visibleCount>0;
-  let message="No matching slides.";
-  if(activeFilters===1){
+  results.hidden=state.slides.length===0||activeFilters===0;
+  let message=visibleCount===0?"No matching slides.":
+    `${visibleCount} of ${state.slides.length} slides match.`;
+  if(visibleCount===0&&activeFilters===1){
     if(bookmarkedOnly)message="No bookmarked slides yet.";
     if(notesOnly)message="No slides with notes yet.";
     if(feedbackOnly)message="No slides with teacher feedback yet.";
+    if(unreadFeedbackOnly)message="No slides with unread feedback.";
   }
-  if(empty.textContent!==message)empty.textContent=message;
+  if(currentSlideExclusions.length){
+    message+=` Current slide excluded by ${currentSlideExclusions.join(", ")}.`;
+  }
+  if(results.textContent!==message)results.textContent=message;
+  placeSlideRetry();
 }
 function updateLatest(){
+  const notesFromHelp=$("openNotesFromKeyboardHelp");
+  notesFromHelp.hidden=state.slides.length===0;
+  notesFromHelp.disabled=!state.participant||state.current===null||studentLoadingSlide!==null;
   const latest=state.slides.at(-1);
-  $("latest").hidden=!latest || latest.id===state.current;
-  $("latest").onclick=()=>void loadSlide(latest);
+  const latestButton=$("latest");
+  latestButton.hidden=!latest||latest.id===state.current;
+  if(latest){
+    latestButton.textContent=`Latest slide · ${latest.label}`;
+    latestButton.title=latestButton.textContent;
+  }
+  latestButton.onclick=()=>{if(latest)void loadSlide(latest);};
+  const last=state.slides.find(slide=>slide.id===lastViewedSlide&&slide.id!==state.current);
+  const lastButton=$("lastViewedStudentSlide");
+  lastButton.disabled=!last||!state.room||studentLoadingSlide!==null;
+  lastButton.title=last?last.label:"";
+  lastButton.onclick=()=>{if(last&&!lastButton.disabled)void loadSlide(last);};
   const index=state.slides.findIndex(slide=>slide.id===state.current);
+  syncStudentSlidesToggle(index);
   $("studentSlideNavigation").hidden=index<0||state.slides.length<2;
   studentSlideJump.selectedIndex=index;
   studentSlideJump.disabled=studentLoadingSlide!==null||!state.room;
-  for(const [id,offset] of [["studentPreviousSlide",-1],["studentNextSlide",1]]){
-    const control=$(id),target=index<0?null:state.slides[index+offset];
-    const available=!!target&&!!state.room&&studentLoadingSlide===null;
+  const navigationTargets=[
+    ["studentFirstSlide",0],
+    ["studentPreviousSlide",index-1],
+    ["studentNextSlide",index+1]
+  ];
+  for(const [id,targetIndex] of navigationTargets){
+    const control=$(id),target=state.slides[targetIndex];
+    const available=index>=0&&targetIndex!==index&&!!target&&!!state.room&&studentLoadingSlide===null;
     control.setAttribute("aria-disabled",String(!available));
     control.onclick=()=>{if(available)void loadSlide(target);};
   }
 }
 
 let studentDocument,studentLoadingSlide=null,studentFailedSlide=null,studentSnapshotRender=null;
+let lastViewedSlide=null,lastCompletedSlide=null;
 const slideLoadStatus=$("slideLoadStatus"),retrySlide=$("retrySlide");
+function failedSlideLink(){
+  if(!studentFailedSlide)return null;
+  return [...studentSlideList.querySelectorAll("li:not([hidden]) button[data-slide-id]")]
+    .find(link=>link.dataset.slideId===String(studentFailedSlide.id))??null;
+}
+function placeSlideRetry(){
+  const anchor=failedSlideLink()??slideLoadStatus;
+  if(anchor.nextElementSibling!==retrySlide){
+    const focused=document.activeElement===retrySlide;
+    anchor.after(retrySlide);
+    if(focused)retrySlide.focus({preventScroll:true});
+  }
+}
 retrySlide.onclick=()=>{
   const slide=studentFailedSlide;
   if(!slide)return;
-  const link=[...$("studentSlides").querySelectorAll("button")].find(button=>button.dataset.slideId===String(slide.id));
-  link?.focus({preventScroll:true});
-  void loadSlide(slide);
+  const link=failedSlideLink();
+  const listScrollTop=studentSlidesPanel.scrollTop;
+  (link??$("studentSlideSearch")).focus({preventScroll:true});
+  void loadSlide(slide,{listScrollTop});
 };
-async function loadSlide(slide){
+async function loadSlide(slide,{listScrollTop}={}){
   if(!slide||!state.room||studentLoadingSlide===slide.id)return;
   studentLoadingSlide=slide.id;
   updateLatest();
   studentFailedSlide=null;
   retrySlide.hidden=true;
+  placeSlideRetry();
   slideLoadStatus.removeAttribute("data-error");
   slideLoadStatus.textContent=`Loading ${slide.label}…`;
   const previousSlide=state.current;
@@ -1645,6 +2546,9 @@ async function loadSlide(slide){
     const initial=Array.isArray(saved)?saved:saved.marks||[];
     const settings=store.get("paperdesk.classroom.work."+state.room+"."+slide.id+".view",{});
     if(Array.isArray(saved)&&saved.length&&!Object.hasOwn(settings,"scratch"))settings.scratch=true;
+    if(settings.scratchPaper==null&&!Object.hasOwn(settings,"scratchGrid")){
+      settings.scratchPaper=store.get(studentScratchPaperPreference,"blank");
+    }
     state.current=slide.id;
     studentGraph.restore(store.get(workKey()+".graph",slide.graph));
     $("work").hidden=false;$("workTitle").textContent=slide.label;
@@ -1678,9 +2582,17 @@ async function loadSlide(slide){
       if(studentSnapshotRender?.document===old)void studentSnapshotRender.promise.then(destroy,destroy);
       else void destroy();
     }
+    if(lastCompletedSlide!==slide.id){
+      lastViewedSlide=lastCompletedSlide;
+      lastCompletedSlide=slide.id;
+    }
     store.set("paperdesk.classroom.slide."+state.room,state.current);
+    showStudentLocalSave($("workStatus").textContent===studentStorageWarning?null:store.get(workKey()+".savedAt"));
     syncSlideSelection();updateLatest();
     slideLoadStatus.textContent="";
+    if(listScrollTop!==undefined&&!studentSlidesPanel.hidden){
+      studentSlidesPanel.scrollTop=listScrollTop;
+    }
   }catch(error){
     if(currentRequest()){
       state.current=previousSlide;
@@ -1688,6 +2600,7 @@ async function loadSlide(slide){
       slideLoadStatus.setAttribute("data-error","");
       slideLoadStatus.textContent=`Could not load ${slide.label}.`;
       retrySlide.hidden=false;
+      placeSlideRetry();
       setStudentSlidesOpen(true);
     }
     await nextDoc?.destroy().catch(()=>{});
@@ -1729,25 +2642,48 @@ $("share").onclick=async()=>{
   if(studentLoadingSlide!==null){workStatus("Wait for the slide to finish loading before sharing.");return;}
   if(studentView!=="Graph"&&studentSnapshotRender)return;
   $("share").disabled=true;
+  failedStudentShare=null;
+  studentShareProgress="Preparing snapshot…";
+  syncStudentShareLabel();
   const room=state.room,session=state.sessionVersion,version=state.boardVersion,view=studentView;
   const {current:slide,name,participant}=state;
+  const slideTitle=$("workTitle").textContent.trim()||"Untitled slide";
   const sameSession=()=>state.room===room&&state.sessionVersion===session;
   const sameView=()=>sameSession()&&state.boardVersion===version&&studentView===view;
   try{
     const work=view==="Graph"?undefined:{version:1,type:"slide",marks:studentBoard.getMarks(),scratch:studentBoard.getScratch()};
     const copy=view==="Graph"?studentGraph.snapshot():await renderStudentSnapshot();
     if(!sameSession())return;
+    studentShareProgress="Sharing with teacher…";
+    syncStudentShareLabel();
     const result=await api(`/api/rooms/${room}/submissions`,{method:"POST",token:participant?.token,
       body:{slide,name,participantId:participant?.id,image:copy.toDataURL("image/jpeg",.8),work}});
+    if(sameSession()){
+      sharedStudentSlides.set(slide,new Date());
+      syncStudentShareLabel();
+    }
     if(sameView()){
       noteStudentActivity("shared");
-      workStatus(result.updated?"Your shared slide was updated.":"A snapshot was shared with your teacher.");
+      workStatus(result.updated?`Updated your shared snapshot of “${slideTitle}”.`:`Shared a snapshot of “${slideTitle}” with your teacher.`);
     }
-  }catch(error){if(sameView())workStatus(error.message);}
-  finally{if(sameSession())$("share").disabled=!state.room;}
+  }catch(error){
+    if(sameView()){
+      failedStudentShare={version,view};
+      const detail=error.message?` ${error.message}`:"";
+      workStatus("Could not share the snapshot."+detail+" Select Retry share to try again.");
+    }
+  }
+  finally{
+    if(sameSession()){
+      studentShareProgress="";
+      $("share").disabled=!state.room;
+      syncStudentShareLabel();
+    }
+  }
 };
 
 $("revealGraph").onclick=async()=>{
+  const session=state.sessionVersion;
   const title=$("graphSlideTitle");
   const enteredTitle=title.value;
   const label=enteredTitle.trim()||"Graph "+($("revealed").children.length+1);
@@ -1758,10 +2694,11 @@ $("revealGraph").onclick=async()=>{
       image:teacherGraph.snapshot().toDataURL("image/jpeg",0.85)
     }});
     if(title.value===enteredTitle)title.value="";
+    if(session===state.sessionVersion)updateLastRevealTime(new Date());
     $("connection").textContent="Graph revealed";void refresh();
   }catch(error){notice(error.message);}
   finally{$("revealGraph").disabled=false;}
 };
 
 const presentGraphButton=button("Present graph on clean screen",()=>{presentedKey="graph";lockedGraphCamera=graphCamera();scheduleGraphPresentation();});
-$("teacherGraphOptions").append(presentGraphButton,button("Open clean screen",()=>{$("openPresentation").click();if(!followClean&&!presentationState){presentedKey="graph";lockedGraphCamera=graphCamera();scheduleGraphPresentation();}}));
+$("teacherGraphOptions").append(presentGraphButton,button("Open clean screen",openCleanScreenFromWorkspace));
