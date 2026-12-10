@@ -17,3 +17,13 @@ test("live guides are aligned across tiles and clipped to the PDF page",()=>{
   paintPageGuides(context,"grid",81,tile,1);
   assert.deepEqual(points,[[960,50],[1000,50],[960,75],[1000,75],[975,38],[975,81]]);
 });
+
+test("custom guide spacing is shared across axes and strong variants",()=>{
+  const points=[];
+  const context={save(){},restore(){},beginPath(){},stroke(){},
+    moveTo:(x,y)=>points.push([x,y]),lineTo:(x,y)=>points.push([x,y])};
+  const tile={x:31,y:33,width:62,height:60};
+  paintPageGuides(context,normalizePageGuides("grid-strong"),100,tile,1,4);
+  assert.deepEqual(points,[[31,40],[93,40],[31,80],[93,80],[40,33],[40,93],[80,33],[80,93]]);
+  assert.equal(context.strokeStyle,"rgba(46,111,175,.58)");
+});

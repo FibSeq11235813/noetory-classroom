@@ -1,5 +1,5 @@
 import {formatTimerSeconds} from "./class-timer-state.mjs?sync=828";
-import {normalizePageGuides,paintPageGuides} from "./page-guides.mjs";
+import {normalizePageGuides,normalizeGuideSpacing,paintPageGuides} from "./page-guides.mjs";
 import {paintIntersection} from "./graph-intersections.mjs";
 import {planeDefaults,planeHandles,resizePlane,planeContains,planeCoordinates,nearestPlaneLattice,planeLineEnds,refreshPlaneLines} from "./coordinate-plane.mjs";
 import {textImage,textLayout,resizeTextBox} from "./text-object.mjs";
@@ -855,7 +855,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     }
     context.setLineDash([]);context.beginPath();context.arc(0,0,5,0,Math.PI*2);context.fillStyle="#176cc7";context.fill();context.restore();
   }
-  let pageGuides="none";
+  let pageGuides="none",guideSpacing=normalizeGuideSpacing();
   function redraw(){
     if(drawFrame!==undefined)return;
     drawFrame=requestAnimationFrame(()=>{
@@ -864,7 +864,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
       ink.setTransform(scale*tile.dpr,0,0,scale*tile.dpr,-tile.x*tile.dpr,-tile.y*tile.dpr);
       paintPageGuides(ink,pageGuides,originalHeight,{
         x:tile.x/scale,y:tile.y/scale,width:tile.width/scale,height:tile.height/scale
-      },scale);
+      },scale,guideSpacing);
       for(const mark of marks)paintMark(ink,mark);
       const selection=liveSelection();
       const selectionLabel=selection.length?`Selection (${selection.length})`:"Selection";
@@ -1617,6 +1617,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     originalHeight=page?page.getViewport({scale:1}).height/page.getViewport({scale:1}).width*1000:next.image.naturalHeight/next.image.naturalWidth*1000;
     logicalHeight=originalHeight+Math.max(220,430);
     pageGuides=normalizePageGuides(view.guides);
+    guideSpacing=normalizeGuideSpacing(view.guideSpacing);
     initialRegion=normalizeFrame(view.initialRegion,originalHeight);
     crop=normalizeFrame(view.crop,originalHeight,readOnly?.01:40);
     editingFrame=false;positionFrame();
@@ -1684,7 +1685,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     return output.toDataURL("image/png");
   }
   return {setSource,fit,restorePenWidth,
-    setPageGuides:value=>{pageGuides=normalizePageGuides(value);redraw();},
+    setPageGuides:(value,spacing)=>{pageGuides=normalizePageGuides(value);guideSpacing=normalizeGuideSpacing(spacing);redraw();},
     capturePageView:()=>({zoom,scroll:[viewport.scrollLeft,viewport.scrollTop],marks:clone(marks),history:{undo,redo}}),
     getToolOverlay:()=>guide&&allowedTools[tool]&&instruments.includes(tool)?{tool,center:{...guide},radius:radius(),rotation:rotation(),angle:compassAngle,locked:compassLocked,color:find(".ink-color").value,tip:find(".compass-tip").selectedOptions[0].textContent}:null,
     setToolOverlay:value=>{mirroredGuide=value;redraw();},
@@ -1710,7 +1711,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     exitFrameEdit:()=>{editingFrame=false;positionFrame();positionEraser();},
     setCrop:value=>{const next=normalizeFrame(value,originalHeight,readOnly?.01:40);if(JSON.stringify(crop)===JSON.stringify(next))return;crop=next;if(readOnly)fit();else positionFrame();},
     getDisplayMarks:()=>clone(draft&&!draft.guideOnly?[...marks,draft]:marks),
-    presentation:()=>source?{bytes:source.bytes,pageNumber:source.pageNumber,image:source.image?.src,marks:clone(marks),height:originalHeight,crop:clone(crop),guides:pageGuides}:null,
+    presentation:()=>source?{bytes:source.bytes,pageNumber:source.pageNumber,image:source.image?.src,marks:clone(marks),height:originalHeight,crop:clone(crop),guides:pageGuides,guideSpacing}:null,
     getSource:()=>source,status,
     getLogicalHeight:()=>logicalHeight,
     legacyMarks:values=>Array.isArray(values)?values.map(mark=>{

@@ -1,5 +1,5 @@
 import {mountDemoStage} from "./demo-stage.mjs";
-import {normalizePageGuides} from "./page-guides.mjs";
+import {normalizePageGuides,normalizeGuideSpacing} from "./page-guides.mjs";
 import {installToolbarPopovers} from "./toolbar-popovers.mjs";
 import {installNumericWheel} from "./numeric-wheel.mjs";
 import {createAdaptiveFraming} from "./adaptive-frame.mjs";
@@ -12,7 +12,7 @@ import {createClassTimer} from "./class-timer.mjs?sync=830";
 import {icon,iconButton} from "./ui-icons.mjs";
 import {frameForPage,preferredSlideFrame,standardSlideFrame} from "./presentation-frame.mjs?sync=84";
 import {createGraph} from "./graph.mjs?sync=845";
-import {createWhiteboard,loadPDF,bytesToBase64} from "./whiteboard.mjs?sync=860";
+import {createWhiteboard,loadPDF,bytesToBase64} from "./whiteboard.mjs?sync=820-860";
 import {paintMark,loadMarkImages,saveAnnotation} from "./marks.mjs";
 let sessionTools=defaultStudentToolPolicy();
 const $=id=>document.getElementById(id);
@@ -408,6 +408,9 @@ let pdfBytes,fileKey,teacherBoardTitle="",currentTeacherKey=null,presentedKey=nu
 let parkedSlides=null,parkedBoard=null;
 let teacherPDFFilename="";
 const guideChoices=new Map();
+const guideSpacingChoices=new Map();
+const guideSpacingFor=key=>normalizeGuideSpacing(guideSpacingChoices.get(key)??store.get("paperdesk.teacher.guideSpacing."+key));
+const spacingField=$("pageGuideSpacing");
 function savePageGuides(key,value){
   guideChoices.set(key,value);
   store.set("paperdesk.teacher.guides."+key,value);
@@ -794,12 +797,27 @@ function updatePageGuides(value){
   savePageGuides(fileKey,value);
   $("pageGuides").value=value;
   if(teacherBoardTitle)$("boardTemplate").value=value;
-  teacherBoard.setPageGuides(value);
+  const spacing=guideSpacingFor(fileKey);
+  spacingField.disabled=value==="none";
+  teacherBoard.setPageGuides(value,spacing);
   if(presentationState&&presentedKey===currentTeacherKey){
     presentationState.guides=value;
-    presentationChannel.postMessage({type:"guides",sourceKey:presentedKey,guides:value});
+    presentationState.guideSpacing=spacing;
+    presentationChannel.postMessage({type:"guides",sourceKey:presentedKey,guides:value,guideSpacing:spacing});
   }
 }
+function applyGuideSpacing(){
+  const spacing=spacingField.valueAsNumber;
+  if(spacingField.disabled||!teacherPageReady||!fileKey||!Number.isFinite(spacing)||spacing<.5||spacing>20||spacing===guideSpacingFor(fileKey))return;
+  guideSpacingChoices.set(fileKey,spacing);
+  store.set("paperdesk.teacher.guideSpacing."+fileKey,spacing);
+  updatePageGuides($("pageGuides").value);
+}
+spacingField.oninput=applyGuideSpacing;
+spacingField.onchange=()=>{
+  spacingField.value=Number.isFinite(spacingField.valueAsNumber)?normalizeGuideSpacing(spacingField.valueAsNumber):guideSpacingFor(fileKey);
+  applyGuideSpacing();
+};
 $("pageGuides").onchange=event=>updatePageGuides(event.currentTarget.value);
 $("boardTemplate").onchange=event=>{
   if(teacherBoardTitle)updatePageGuides(event.currentTarget.value);
@@ -1019,7 +1037,7 @@ async function renderPage(savedView){
   teacherPageReady=false;const version=++state.render;
   $("nextRevealTitleLabel").hidden=true;
   updateDeckAnnotationCount();
-  for(const id of ["prev","next","teacherFirstPage","teacherLastPage","reveal","presentPage","downloadPDF","downloadDeck","pageGuides","teacherSlideTab","teacherBoardTab","centerWhiteboard"])$(id).disabled=true;
+  for(const id of ["prev","next","teacherFirstPage","teacherLastPage","reveal","presentPage","downloadPDF","downloadDeck","pageGuides","pageGuideSpacing","teacherSlideTab","teacherBoardTab","centerWhiteboard"])$(id).disabled=true;
   try{
     const page=await state.pdf.getPage(state.page);
     if(version!==state.render)return;
@@ -1033,13 +1051,15 @@ async function renderPage(savedView){
     const defaultCrop=preferredSlideFrame(store.get(framePreferenceKey),viewport.width,viewport.height);
     const crop=pdfFrame===null?defaultCrop:frameForPage(pdfFrame,height);
     const guides=normalizePageGuides(guideChoices.get(fileKey)??store.get("paperdesk.teacher.guides."+fileKey));
-    await teacherBoard.setSource({page,bytes:pdfBytes,pageNumber:state.page},savedView?.marks??saved.marks??[],{...savedView,crop,guides});
+    const guideSpacing=guideSpacingFor(fileKey);
+    await teacherBoard.setSource({page,bytes:pdfBytes,pageNumber:state.page},savedView?.marks??saved.marks??[],{...savedView,crop,guides,guideSpacing});
     if(version!==state.render)return;
     store.set("paperdesk.teacher.lastPage."+fileKey,state.page);
     $("sourcePage").textContent=state.pdf.numPages>1?teacherPageLabel(state.page)+" / "+state.pdf.numPages:teacherPageLabel(state.page);
     updateBoardPageStatus(teacherBoard.getMarks());
     $("pageGuides").value=guides;
     $("pageGuides").disabled=false;
+    spacingField.value=guideSpacing;spacingField.disabled=guides==="none";
     if(teacherBoardTitle)$("boardTemplate").value=guides;
     $("pageTotal").textContent="of "+state.pdf.numPages;
     if(teacherBoardTitle){

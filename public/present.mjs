@@ -2,7 +2,7 @@ import {createDemoProjection} from "./demo-stage.mjs";
 import {normalizePageGuides} from "./page-guides.mjs";
 import {createClassTimer} from "./class-timer.mjs?sync=829";
 import {createPresentationTools} from "./presentation-tools.mjs?sync=81";
-import {createWhiteboard,loadPDF} from "./whiteboard.mjs?sync=828";
+import {createWhiteboard,loadPDF} from "./whiteboard.mjs?sync=820";
 const board=createWhiteboard(document.getElementById("presentationBoard"),{readOnly:true});
 const toolHost=document.createElement("div");document.body.append(toolHost);const tools=createPresentationTools(toolHost,guide=>board.setToolOverlay(guide));
 const timerHost=document.createElement("div");timerHost.className="clean-class-timer";document.body.append(timerHost);const classTimer=createClassTimer(timerHost);
@@ -11,7 +11,7 @@ if(!/^[a-f0-9]{32}$/.test(name))throw new Error("Open the clean screen from your
 const preview=new URLSearchParams(location.search).get("preview");
 if(preview)document.getElementById("fullscreen").hidden=true;
 const channel=new BroadcastChannel("paperdesk-present-"+name);
-let version=0,doc,pendingMarks=[],pendingCrop=null,pendingGuides="none",sourceKey=null,loading=false;
+let version=0,doc,pendingMarks=[],pendingCrop=null,pendingGuides="none",pendingGuideSpacing,sourceKey=null,loading=false;
 const guideDescriptions={
   none:"No page guides.",
   grid:"Grid page guides.",
@@ -21,7 +21,7 @@ const guideDescriptions={
 };
 function applyPresentationGuides(){
   const pattern=normalizePageGuides(pendingGuides);
-  board.setPageGuides(pattern);
+  board.setPageGuides(pattern,pendingGuideSpacing);
   document.getElementById("presentationGuideDescription").textContent=guideDescriptions[pattern];
 }
 const projectDemo=createDemoProjection(document.getElementById("projectedDemo"));
@@ -40,7 +40,7 @@ channel.onmessage=async({data})=>{
   if(data.type==="timer"){classTimer.sync(data.timer,data.serverTime);return;}
   if(data.type==="tools"){tools.update(data);if(data.children?.length||data.objects?.length||data.tree)document.getElementById("presentationWait").hidden=true;return;}
   if(data.type==="guides"){
-    if(data.sourceKey===sourceKey){pendingGuides=data.guides;if(!loading)applyPresentationGuides();}
+    if(data.sourceKey===sourceKey){pendingGuides=data.guides;pendingGuideSpacing=data.guideSpacing;if(!loading)applyPresentationGuides();}
     return;
   }
   if(data.type==="marks"||data.type==="viewport"){
@@ -50,7 +50,7 @@ channel.onmessage=async({data})=>{
     if(!loading){if(data.type==="marks")board.setMarks(pendingMarks);board.setCrop(pendingCrop);}return;
   }
   if(data.type!=="source")return;
-  const current=++version;sourceKey=data.sourceKey??null;loading=true;pendingMarks=data.marks||[];pendingCrop=data.crop??null;pendingGuides=data.guides??"none";
+  const current=++version;sourceKey=data.sourceKey??null;loading=true;pendingMarks=data.marks||[];pendingCrop=data.crop??null;pendingGuides=data.guides??"none";pendingGuideSpacing=data.guideSpacing;
   let nextDoc;
   try{
     if(data.bytes){
