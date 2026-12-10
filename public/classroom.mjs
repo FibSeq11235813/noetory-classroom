@@ -1,3 +1,4 @@
+import {mountDemoStage} from "./demo-stage.mjs";
 import {normalizePageGuides} from "./page-guides.mjs";
 import {installToolbarPopovers} from "./toolbar-popovers.mjs";
 import {installNumericWheel} from "./numeric-wheel.mjs";
@@ -451,8 +452,13 @@ projectionBackdrop.onchange=()=>{
   store.set(projectionBackdropKey,projectionBackdrop.value);
   sendProjectionBackdrop();
 };
+const demoStage=mountDemoStage({
+  toolbar:document.querySelector(".teacher-workbar"),cubby:$("demoCubby"),stage:$("demoStage"),
+  project:message=>presentationChannel?.postMessage(message),openScreen:()=>$("openPresentation").click()
+});
 function connectPresentation(room){
   if(presentationRoom===room)return;
+  demoStage.stop(false);
   presentationChannel?.close();
   presentationRoom=room;
   setProjectionBlank(false,{broadcast:false});
@@ -473,6 +479,7 @@ function connectPresentation(room){
       send({type:"blank",blank:projectionBlank});
       send(projectionBackdropMessage());
       if(presentationState)send(presentationState);
+      send(demoStage.snapshot()??{type:"demo-stage"});
       send(capturePresentationTools($("teacherBoard"),presentationGuide()));
       if(cleanTimerState)send(cleanTimerState);
       return;
@@ -480,6 +487,7 @@ function connectPresentation(room){
     presentationChannel.postMessage({type:"blank",blank:projectionBlank});
     sendProjectionBackdrop();
     if(presentationState)presentationChannel.postMessage(presentationState);
+    presentationChannel.postMessage(demoStage.snapshot()??{type:"demo-stage"});
     sendPresentationTools();
     if(cleanTimerState)presentationChannel.postMessage(cleanTimerState);
   };

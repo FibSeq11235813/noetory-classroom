@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Equation Balance · Noetory Classroom</title>
+<link rel="stylesheet" href="equation-balance.css">
+</head>
+<body>
+<header><div><a id="home" href="./">Noetory Classroom</a><span id="local-name" hidden>Noetory Classroom</span><button id="reset" type="button">Reset</button></div></header>
+<main id="lab">
+<div class="heading"><h1>Equation Balance</h1><div class="mode" aria-label="Activity mode"><button id="guided" aria-pressed="true">Solve a puzzle</button><button id="open" aria-pressed="false">Open Lab</button></div></div>
+<div class="setup" id="puzzle-setup"><label>Puzzle <select id="puzzle"><option value="0">2x + 5 = 15</option><option value="1">3x + 10 = x + 20</option><option value="2">4x + 1 = 25</option></select></label><p>Finish with one variable block alone on either pan and the scale level. The scale uses the puzzle’s hidden value.</p></div>
+<div class="setup" id="open-setup" hidden><label>Variable <input id="variable" value="x" maxlength="1" pattern="[A-Za-z]" autocomplete="off"></label><label>Value <input id="variable-value" type="number" min="0" max="100" value="5"></label><button id="clear">Empty pans</button><button id="identity">Load equivalent pans</button></div>
+<div id="equation" class="equation" aria-live="polite"><span id="left-expression"></span><span id="relation" class="signal"></span><span id="right-expression"></span></div>
+<div id="machine" class="machine">
+  <div class="base" aria-hidden="true"></div><div class="pillar" aria-hidden="true"></div><div class="beam" aria-hidden="true"></div><div class="pivot" aria-hidden="true"></div>
+  <div class="suspension left" data-pan="0"><div class="chain" aria-hidden="true"></div><div class="pan" aria-hidden="true"></div><div id="left-stack" class="stack" role="group" aria-label="Left pan"></div></div>
+  <div class="suspension right" data-pan="1"><div class="chain" aria-hidden="true"></div><div class="pan" aria-hidden="true"></div><div id="right-stack" class="stack" role="group" aria-label="Right pan"></div></div>
+  <div id="neon" class="neon signal" aria-hidden="true"></div>
+</div>
+<div class="tables">
+  <section class="table" data-table="0"><h2>Left worktable</h2><div class="weights" id="left-weights"></div></section>
+  <section class="table" data-table="1"><h2>Right worktable</h2><div class="weights" id="right-weights"></div></section>
+</div>
+<div class="operations">
+  <label>Apply to <select id="target"><option value="both">Both pans</option><option value="0">Left pan</option><option value="1">Right pan</option></select></label>
+  <label>Factor <input id="factor" type="number" min="2" max="10" value="2"></label>
+  <div class="actions"><button id="multiply">Multiply</button><button id="divide">Divide</button></div>
+  <button id="undo" class="history" disabled>Undo</button>
+</div>
+<p id="status" class="status" role="status">Drag or tap a block to add it. Tap a block on a pan, or drag it to a worktable, to remove it.</p>
+<div id="grouping" class="grouping" hidden></div>
+</main>
+<script src="equation-balance.js" defer></script>
+</body>
+</html>

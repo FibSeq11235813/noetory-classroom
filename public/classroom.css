@@ -704,3 +704,53 @@ kbd{display:inline-block;padding:0 .25em;border:1px solid currentColor;border-ra
 #activePDFFilename{min-width:0;overflow-wrap:anywhere}
 
 #projectionPreviewFrame iframe{display:block;width:min(16rem,65vw);aspect-ratio:16/9;border:1px solid currentColor;border-radius:.35rem;pointer-events:none}
+
+/* Let intact teaching groups wrap when the actual workspace gets narrower. */
+#teacher .teacher-workbar{
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  overflow:visible;
+  gap:3px 8px;
+}
+#teacher .teacher-workbar .view-tabs{
+  flex:0 1 auto;
+  flex-wrap:wrap;
+  max-width:100%;
+  gap:4px;
+}
+#teacher .teacher-workbar .pdf-navigation{
+  flex:1 1 760px;
+  min-width:0;
+  max-width:100%;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  gap:4px 9px;
+}
+#teacher .pdf-share-actions{
+  flex:0 1 auto;
+  flex-wrap:wrap;
+  max-width:100%;
+  gap:4px;
+  margin-inline-start:auto;
+}
+#teacher .page-navigation{flex-wrap:wrap;min-width:0}
+#teacher .teacher-layout>.preview{position:relative}
+#demoCubby,#demoStage{
+  position:absolute;
+  z-index:32;
+  background:var(--panel,#f6f8fa);
+  color:var(--navy);
+  border:1px solid var(--line);
+}
+#demoCubby{inset:4px 4px auto auto;width:min(290px,calc(100% - 8px));padding:10px;box-shadow:0 6px 20px #08142050}
+#demoCubby>button{display:block;width:100%;margin-top:.55rem;text-align:left}
+#demoStage{inset:0;display:flex;flex-direction:column}
+.demo-stage-heading{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;padding:.45rem .65rem}
+.demo-stage-heading h2{flex:1 1 auto;font-size:1rem}
+#demoStage iframe{width:100%;flex:1;min-height:0;border:0;background:#19272f}
+#projectedDemo{position:fixed;z-index:100;left:50%;top:50%;border:0;background:#121c23;transform-origin:center;pointer-events:none}
+body.presenting:has(#projectedDemo:not([hidden])){background:#10191f}
+body.presenting:has(#projectedDemo:not([hidden])) #presentationBoard{visibility:hidden}
+body.presenting:has(#projectedDemo:not([hidden])) #presentationWait{visibility:hidden}
+body.presenting #fullscreen{z-index:101}

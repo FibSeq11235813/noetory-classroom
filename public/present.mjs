@@ -1,3 +1,4 @@
+import {createDemoProjection} from "./demo-stage.mjs";
 import {normalizePageGuides} from "./page-guides.mjs";
 import {createClassTimer} from "./class-timer.mjs?sync=829";
 import {createPresentationTools} from "./presentation-tools.mjs?sync=81";
@@ -23,8 +24,10 @@ function applyPresentationGuides(){
   board.setPageGuides(pattern);
   document.getElementById("presentationGuideDescription").textContent=guideDescriptions[pattern];
 }
+const projectDemo=createDemoProjection(document.getElementById("projectedDemo"));
 channel.onmessage=async({data})=>{
   if(data.preview&&data.preview!==preview)return;
+  if(data.type==="demo-stage"){projectDemo(data);return;}
   if(data.type==="backdrop"){
     document.body.classList.toggle("projection-black-backdrop",data.black===true);
     document.body.classList.toggle("projection-warm-backdrop",data.backdrop==="warm");

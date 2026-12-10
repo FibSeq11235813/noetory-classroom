@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Outfit Trail | Noetory Classroom</title>
+<link rel="stylesheet" href="outfit-trail.css">
+<header><div><a id="classroom-home" href="./" aria-label="Noetory Classroom home">Noetory Classroom</a><strong id="classroom-name" hidden>Noetory Classroom</strong><button id="restart" type="button">Start over</button></div></header>
+<main>
+<div class="intro"><h1>The Outfit Trail</h1><p>Explore counting and probability by building outfits.</p></div>
+<aside class="problem" aria-label="Outfit problem"><p>Choose one shirt, one pair of pants, and one tie. All three pieces must be different colors. <strong>How many valid outfits can you make?</strong></p><ul class="wardrobe" id="wardrobe-summary"></ul></aside>
+<ol class="progress" aria-label="Lesson progress"><li aria-current="step">Build</li><li>Count</li><li>Predict</li></ol>
+<section class="stage" id="build" aria-labelledby="build-heading">
+<h2 id="build-heading" tabindex="-1">Find three outfits</h2>
+<p>Pick a shirt, pants, and a tie. Each piece must be a different color.</p>
+<div class="columns">
+<form class="panel" id="closet"><div id="garment-choices"></div><button class="primary">Try outfit</button><p class="status" id="build-feedback" role="status"></p></form>
+<div class="panel"><h3>Your outfit</h3><div class="rack"><div class="figure" aria-hidden="true">
+<span class="neck"></span><span class="head"><span class="hair"></span><span class="eyes"></span><span class="smile"></span></span>
+<span class="hand left"></span><span class="hand right"></span><span class="shoe left"></span><span class="shoe right"></span>
+<span id="figure-shirt" class="piece figure-shirt"></span><span id="figure-pants" class="piece figure-pants"></span><span id="figure-tie" class="piece figure-tie"></span>
+</div><ul class="outfit-summary" id="outfit-summary"></ul></div><h3 id="found-heading">Outfits found · 0 of 3</h3><ul class="found" id="found"></ul></div>
+</div>
+<details class="hint"><summary>Hint</summary><p>Keep the shirt and pants fixed. Look for a tie that matches neither of them.</p></details>
+<button class="primary" id="to-count" disabled>Count all the outfits</button>
+</section>
+<section class="stage" id="count" aria-labelledby="count-heading" hidden>
+<h2 id="count-heading" tabindex="-1">Count by shirt</h2>
+<p>Open a pants branch to see which ties work. How many complete outfits start with each shirt?</p>
+<form id="count-form">
+<div class="branches" id="branches"></div>
+<div class="actions"><button class="primary">Check branch totals</button></div>
+</form>
+<p class="status" id="count-feedback" role="status"></p>
+<details class="hint"><summary>Hint</summary><p>Count the ties separately for each pair of pants, then add those counts. A pants branch can contribute zero outfits.</p></details>
+<button class="primary" id="to-predict" disabled>Compare two ways to pick</button>
+</section>
+<section class="stage" id="predict" aria-labelledby="predict-heading" hidden>
+<h2 id="predict-heading" tabindex="-1">How often is the shirt green?</h2>
+<p>Predict the probability under each rule, then try both rules 100 times.</p>
+<form id="predict-form">
+<div class="rules">
+<div class="panel"><fieldset><legend>Pick an outfit first</legend><p>Choose uniformly from all seven valid outfits.</p><div class="choices" data-answers="outfit"></div></fieldset></div>
+<div class="panel"><fieldset><legend>Pick a shirt first</legend><p>Choose uniformly from three shirts, then choose uniformly among its valid outfits.</p><div class="choices" data-answers="shirt"></div></fieldset></div>
+</div>
+<div class="actions"><button class="primary">Check predictions</button></div>
+</form>
+<p id="predict-feedback" class="status" role="status"></p>
+<details class="hint"><summary>Hint</summary><p>For each rule, ask what’s equally likely on the very first pick.</p></details>
+<div id="simulation" hidden>
+<div class="actions"><button id="sample" class="primary" type="button">Run 100 picks per rule</button><button id="clear-sample" type="button" disabled>Reset trials</button></div>
+<div class="result rules" id="sample-results" aria-live="polite"></div>
+<p class="finish">Green starts more valid outfits than either other color. It comes up more often when outfits are the equally likely choices. When shirts are the equally likely choices, all three shirt colors have the same chance.</p>
+</div>
+</section>
+</main>
+<script src="outfit-trail.js" defer></script>
+</html>

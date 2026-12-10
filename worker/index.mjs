@@ -143,7 +143,10 @@ export default {
     }
     result.headers.set("X-Content-Type-Options","nosniff");
     result.headers.set("Referrer-Policy","no-referrer");
-    result.headers.set("Content-Security-Policy","default-src 'self'; img-src 'self' blob: data:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; font-src 'self' blob: data:");
+    const demoPage=path==="/outfit-trail.html"||path==="/equation-balance.html";
+    const ancestors=demoPage?"'self'":"'none'";
+    const inlineStyles=demoPage||path==="/present.html"?"style-src-attr 'unsafe-inline'; ":"";
+    result.headers.set("Content-Security-Policy",`default-src 'self'; img-src 'self' blob: data:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; ${inlineStyles}object-src 'none'; base-uri 'none'; frame-ancestors ${ancestors}; font-src 'self' blob: data:`);
     return result;
   }
 };

@@ -377,9 +377,12 @@ async function staticFile(req,res,path) {
 const server=createServer(async(req,res)=>{
   res.setHeader("X-Content-Type-Options","nosniff");
   res.setHeader("Referrer-Policy","no-referrer");
-  res.setHeader("Content-Security-Policy","default-src 'self'; img-src 'self' blob: data:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; font-src 'self' blob: data:");
   try {
     const path=new URL(req.url,"http://localhost").pathname;
+    const demoPage=path==="/outfit-trail.html"||path==="/equation-balance.html";
+    const ancestors=demoPage?"'self'":"'none'";
+    const inlineStyles=demoPage||path==="/present.html"?"style-src-attr 'unsafe-inline'; ":"";
+    res.setHeader("Content-Security-Policy",`default-src 'self'; img-src 'self' blob: data:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; ${inlineStyles}object-src 'none'; base-uri 'none'; frame-ancestors ${ancestors}; font-src 'self' blob: data:`);
     if(path.startsWith("/api/")) await api(req,res,path);
     else await staticFile(req,res,path);
   } catch(error) {
