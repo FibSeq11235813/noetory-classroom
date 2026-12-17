@@ -249,8 +249,6 @@ body.workspace-active[data-workspace=teacher]>main{top:0}
 @media(max-width:850px){.pdf-navigation{flex-wrap:wrap}.pdf-share-actions{margin-left:auto}.pdf-share-actions .presentation-action{font-size:11px;padding:5px 7px}}
 
 .pdf-share-actions .reveal-class-action{display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;height:36px;padding:6px 10px;font-size:12px;flex:0 0 auto;background:#f1ebfb;border-color:#bba4de;color:#694394}
-#revealTitle{max-width:clamp(4rem,12vw,8rem);overflow:hidden;text-overflow:ellipsis;font-weight:normal}
-#revealTitle:empty,#reveal:disabled #revealTitle{display:none}
 .reveal-class-action svg{display:block;width:22px;height:22px;flex:0 0 auto}
 @media(max-width:850px){.pdf-share-actions{flex-wrap:wrap}.pdf-share-actions .reveal-class-action{font-size:11px;padding:5px 7px}}
 .class-timer{display:flex;align-items:center;gap:7px;margin-left:auto;padding:3px 8px;background:#e8f3ee;border:1px solid #bdd4c8;border-radius:7px;font-size:11px;flex-wrap:wrap}
@@ -525,8 +523,8 @@ button.tree-card-title{cursor:grab;touch-action:none}
   background-image:linear-gradient(#cddde0 1px,transparent 1px),linear-gradient(90deg,#cddde0 1px,transparent 1px);
 }
 
-.whiteboard-workspace:is([data-active-board-tool=pan],[data-active-board-tool=select],[data-active-board-tool=zoom]) :is(.ink-swatches,.ink-color-label,.ink-width-label,.ink-pattern-label),
-.whiteboard-workspace[data-active-board-tool=eraser] :is(.ink-swatches,.ink-color-label,.ink-pattern-label){display:none!important}
+.whiteboard-workspace:is([data-active-board-tool=pan],[data-active-board-tool=select],[data-active-board-tool=zoom]) :is(.ink-swatches,.ink-color-label,.ink-width-label,.ink-opacity-label,.ink-pattern-label),
+.whiteboard-workspace[data-active-board-tool=eraser] :is(.ink-swatches,.ink-color-label,.ink-opacity-label,.ink-pattern-label){display:none!important}
 
 .graph-view-display{display:flex;flex-wrap:wrap;gap:.25rem .7rem;margin-block:.35rem}
 .graph-view-display .graph-grid-option{margin:0}
@@ -705,36 +703,29 @@ kbd{display:inline-block;padding:0 .25em;border:1px solid currentColor;border-ra
 
 #projectionPreviewFrame iframe{display:block;width:min(16rem,65vw);aspect-ratio:16/9;border:1px solid currentColor;border-radius:.35rem;pointer-events:none}
 
-/* Let intact teaching groups wrap when the actual workspace gets narrower. */
+/* Keep control groups on the same baseline and wrap whole groups on narrow windows. */
 #teacher .teacher-workbar{
+  display:flex;
   flex-wrap:wrap;
   align-items:center;
   justify-content:space-between;
   overflow:visible;
-  gap:3px 8px;
+  gap:4px clamp(5px, .7vw, 14px);
+  padding:4px clamp(5px, .6vw, 12px);
 }
-#teacher .teacher-workbar .view-tabs{
+#teacher .teacher-workbar .view-tabs,
+#teacher .teacher-workbar .pdf-share-actions{
   flex:0 1 auto;
   flex-wrap:wrap;
   max-width:100%;
   gap:4px;
+  margin:0;
+  padding:0;
 }
-#teacher .teacher-workbar .pdf-navigation{
-  flex:1 1 760px;
-  min-width:0;
-  max-width:100%;
-  flex-wrap:wrap;
-  justify-content:space-between;
-  gap:4px 9px;
-}
-#teacher .pdf-share-actions{
-  flex:0 1 auto;
-  flex-wrap:wrap;
-  max-width:100%;
-  gap:4px;
-  margin-inline-start:auto;
-}
-#teacher .page-navigation{flex-wrap:wrap;min-width:0}
+#teacher .teacher-workbar .pdf-navigation:not([hidden]){display:contents}
+#teacher .teacher-workbar .page-navigation{min-width:0;flex-wrap:wrap}
+#teacher .teacher-workbar .toolbar-options-trigger{white-space:nowrap}
+#guideOptions input{width:5rem}
 #teacher .teacher-layout>.preview{position:relative}
 #demoCubby,#demoStage{
   position:absolute;

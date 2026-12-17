@@ -1,8 +1,8 @@
 export const normalizePageGuides=value=>["grid","ruled","grid-strong","ruled-strong"].includes(value)?value:"none";
 
-export const defaultGuideSpacing=2.5;
+export const defaultGuideSpacing=0.7;
 export function normalizeGuideSpacing(value){
-  return Number.isFinite(value)?Math.max(.5,Math.min(20,value)):defaultGuideSpacing;
+  return Number.isFinite(value)?Math.round(Math.max(.5,Math.min(20,value))*10)/10:defaultGuideSpacing;
 }
 
 export function paintPageGuides(context,pattern,height,bounds,scale,spacing){

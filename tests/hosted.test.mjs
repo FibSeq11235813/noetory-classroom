@@ -8,6 +8,7 @@ test("hosted sessions preserve graph copies and restrict shared work to teachers
   sqlite.exec("PRAGMA foreign_keys=ON;");
   sqlite.exec(readFileSync(new URL("../drizzle/0000_classroom.sql",import.meta.url),"utf8"));
   sqlite.exec(readFileSync(new URL("../drizzle/0001_native_pages.sql",import.meta.url),"utf8"));
+  sqlite.exec(readFileSync(new URL("../drizzle/0002_slide_source.sql",import.meta.url),"utf8"));
   const objects=new Map(),pending=[];
   const env={
     DB:{prepare(sql){return {bind(...values){return {
@@ -39,7 +40,15 @@ test("hosted sessions preserve graph copies and restrict shared work to teachers
   assert.equal((await request(base+"/slides/"+(slide.id+1))).status,404);
   assert.equal((await request(base+"/slides/"+slide.id)).status,200);
   const native="%PDF-1.7\nNative page fixture";
-  const nativeSlide=await (await request(base+"/slides",{method:"POST",body:{label:"Native page",image:fakeJPEG,pdf:Buffer.from(native).toString("base64")},token:room.token})).json();
+  const sourceKey="a".repeat(64)+":1";
+  const revealNative=()=>request(base+"/slides",{method:"POST",body:{label:"Native page",image:fakeJPEG,pdf:Buffer.from(native).toString("base64"),sourceKey},token:room.token});
+  const responses=await Promise.all([revealNative(),revealNative()]);
+  assert.deepEqual(responses.map(response=>response.status).sort(),[200,201]);
+  const nativeSlide=await responses.find(response=>response.status===201).json();
+  const existing=await responses.find(response=>response.status===200).json();
+  assert.equal(existing.id,nativeSlide.id);
+  assert.equal(existing.existing,true);
+  assert.equal(objects.size,3);
   const nativeList=await (await request(base)).json();
   assert.equal(nativeList.slides.find(item=>item.id===nativeSlide.id).native,1);
   const pdfResponse=await request(base+"/slides/"+nativeSlide.id+"/pdf");

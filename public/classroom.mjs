@@ -1,5 +1,5 @@
 import {mountDemoStage} from "./demo-stage.mjs";
-import {normalizePageGuides,normalizeGuideSpacing} from "./page-guides.mjs";
+import {normalizePageGuides,normalizeGuideSpacing} from "./page-guides.mjs?sync=821";
 import {installToolbarPopovers} from "./toolbar-popovers.mjs";
 import {installNumericWheel} from "./numeric-wheel.mjs";
 import {createAdaptiveFraming} from "./adaptive-frame.mjs";
@@ -12,7 +12,7 @@ import {createClassTimer} from "./class-timer.mjs?sync=830";
 import {icon,iconButton} from "./ui-icons.mjs";
 import {frameForPage,preferredSlideFrame,standardSlideFrame} from "./presentation-frame.mjs?sync=84";
 import {createGraph} from "./graph.mjs?sync=845";
-import {createWhiteboard,loadPDF,bytesToBase64} from "./whiteboard.mjs?sync=820-860";
+import {createWhiteboard,loadPDF,bytesToBase64} from "./whiteboard.mjs?sync=821";
 import {paintMark,loadMarkImages,saveAnnotation} from "./marks.mjs";
 let sessionTools=defaultStudentToolPolicy();
 const $=id=>document.getElementById(id);
@@ -38,7 +38,7 @@ function setView(role,view){
   const graph=view==="Graph"&&(role!=="student"||sessionTools.graph);
   $(role+"GraphPanel").hidden=!graph;
   $(role+"SlidePanel").hidden=graph;
-  if(role==="teacher"){$(graph?"pdfSlideTitleOptions":"teacherGraphOptions").hidePopover?.();$("teacherPdfNav").hidden=graph;$("teacherGraphActions").hidden=!graph;teacherView=graph?"Graph":"Slide";syncFollowButton();if(followClean)requestAnimationFrame(()=>followActiveCanvas());}
+  if(role==="teacher"){$(graph?"guideOptions":"teacherGraphOptions").hidePopover?.();$("teacherPdfNav").hidden=graph;$("teacherGraphActions").hidden=!graph;teacherView=graph?"Graph":"Slide";syncFollowButton();if(followClean)requestAnimationFrame(()=>followActiveCanvas());}
   $(role+"GraphTab").setAttribute("aria-pressed",String(graph));
   $(role+"SlideTab").setAttribute("aria-pressed",String(!graph&&(role!=="teacher"||!teacherBoardTitle)));
   if(role==="teacher"){
@@ -331,22 +331,20 @@ lessonChecklistTasks.addEventListener("change",()=>{
 });
 
 const revealedSourcePages=new Set();
-const queuedRevealTitles=new Map();
+const revealsInProgress=new Set();
 async function teach(room) {
   const data=await api("/api/rooms/"+room.code,{token:room.token});
   if(!data.teacher) throw new Error("This browser no longer has teacher access.");
   state.sessionVersion++;
   Object.assign(state,{role:"teacher",room:room.code,token:room.token});
   revealedSourcePages.clear();
-  queuedRevealTitles.clear();
-  $("nextRevealTitleLabel").hidden=true;
+  revealsInProgress.clear();
+  for(const slide of data.slides??[])if(slide.sourceKey)revealedSourcePages.add(slide.sourceKey);
   updateLastRevealTime();
   $("studentMonitorRefreshed").hidden=true;
   revealedSlideSearch.value="";
   $("graphSlideTitle").value="";
-  $("pdfSlideTitle").value="";
-  $("resetRevealTitle").disabled=true;
-  $("pdfSlideTitleOptions").hidePopover?.();
+  $("guideOptions").hidePopover?.();
   resetSharedWorkFilters();
   updateSharedReviewCount(0);
   $("revealed").replaceChildren();
@@ -408,6 +406,14 @@ let pdfBytes,fileKey,teacherBoardTitle="",currentTeacherKey=null,presentedKey=nu
 let parkedSlides=null,parkedBoard=null;
 let teacherPDFFilename="";
 const guideChoices=new Map();
+const teacherPageAnnotations=new Map();
+const annotationKey=(documentKey,page)=>`paperdesk.teacher.${documentKey}.${page}`;
+const readTeacherAnnotations=key=>teacherPageAnnotations.get(key)??store.get(key,{marks:[]});
+function clearTeacherAnnotations(documentKey){
+  const prefix=`paperdesk.teacher.${documentKey}.`;
+  for(const key of teacherPageAnnotations.keys())if(key.startsWith(prefix))teacherPageAnnotations.delete(key);
+  clearPDFAnnotations(documentKey);
+}
 const guideSpacingChoices=new Map();
 const guideSpacingFor=key=>normalizeGuideSpacing(guideSpacingChoices.get(key)??store.get("paperdesk.teacher.guideSpacing."+key));
 const spacingField=$("pageGuideSpacing");
@@ -495,8 +501,8 @@ function connectPresentation(room){
     if(cleanTimerState)presentationChannel.postMessage(cleanTimerState);
   };
 }
-let followClean=store.get("paperdesk.teacher.followClean",true)!==false,teacherPageReady=false,lockedCrop=null,lockedGraphCamera=null,viewportTimer=null;
-let adaptiveClean=store.get("paperdesk.teacher.adaptiveClean",false)===true;
+let followClean=store.get("paperdesk.teacher.followClean",false)===true,teacherPageReady=false,lockedCrop=null,lockedGraphCamera=null,viewportTimer=null;
+let adaptiveClean=store.get("paperdesk.teacher.adaptiveClean",true)!==false;
 const adaptiveFraming=createAdaptiveFraming();
 function syncAdaptiveButton(){
   const button=$("adaptiveClean");button.setAttribute("aria-pressed",String(adaptiveClean));button.textContent=adaptiveClean?"Expand ink: On":"Expand ink: Off";
@@ -549,7 +555,7 @@ function followActiveCanvas(){
     scheduleGraphPresentation();return;
   }
   if(!teacherPageReady||!teacherBoard.getSource())return;
-  if(presentedKey!==currentTeacherKey)presentCurrentPage();else scheduleViewportPresentation();
+  if(presentedKey!==currentTeacherKey)void presentAndRevealPage();else scheduleViewportPresentation();
 }
 function scheduleViewportPresentation(){
   if(!followClean||teacherView!=="Slide"||!teacherPageReady||currentTeacherKey!==presentedKey||viewportTimer!==null)return;
@@ -603,7 +609,12 @@ function updateBoardPageStatus(marks){
   $("boardTemplateTitle").textContent=teacherBoardTitle?(marks.length?"Has marks":"Blank page"):"";
 }
 const teacherBoard=createWhiteboard($("teacherBoard"),{teacher:true,classTimer:true,onChange:(marks)=>{
-  if(currentTeacherKey)store.set(currentTeacherKey,{version:3,marks,crop:teacherBoard.getCrop()});
+  const key=teacherBoard.getSource()?.annotationKey;
+  if(key){
+    const annotations={version:3,marks,crop:teacherBoard.getCrop()};
+    teacherPageAnnotations.set(key,annotations);
+    store.set(key,annotations);
+  }
   if(teacherPageReady&&teacherBoardTitle)updateBoardPageStatus(marks);
   updateDeckAnnotationCount();
   if(currentTeacherKey===presentedKey)scheduleInkPresentation();
@@ -651,7 +662,7 @@ $("example").after(clearPDFButton);
 clearPDFButton.onclick=async()=>{
   if(!state.pdf||!fileKey){notice("Open a PDF first.");return;}
   if(!confirm("Clear all teacher annotations on every page of this PDF? This also removes the browser’s saved annotations for this PDF. Your clean-screen frame stays."))return;
-  currentTeacherKey=null;teacherBoard.cancelSelection();clearPDFAnnotations(fileKey);await renderPage();
+  currentTeacherKey=null;teacherBoard.cancelSelection();clearTeacherAnnotations(fileKey);await renderPage();
 };
 const permissionsPanel=document.createElement("section");permissionsPanel.className="panel";
 permissionsPanel.innerHTML='<h2>Student tools</h2><p>Changes apply to everyone in this session. Existing drawings remain visible.</p><div class="tool-master-actions"><button data-mode="all">Enable all</button><button data-mode="drawing">Drawing only</button><button data-mode="geometry">Geometry</button><button data-mode="graphing">Graphing</button><button data-mode="probability">Probability</button><button data-mode="none">Disable all</button></div><div class="tool-permissions"></div><div class="tool-master-actions"><button type="button" class="save-tool-defaults">Save as default</button><button type="button" class="clear-tool-defaults" hidden>Clear default</button></div><p class="tool-policy-status" role="status"></p>';
@@ -750,8 +761,7 @@ $("openPresentation").onclick=()=>{
   notice("");
   $("connection").textContent="Clean screen opened";
   if(followClean)followActiveCanvas();
-  if(!presentationState&&teacherBoard.getSource()&&teacherView==="Slide")presentCurrentPage();
-  else if(presentationState)presentationChannel.postMessage(presentationState);
+  if(presentationState)presentationChannel.postMessage(presentationState);
 };
 function presentCurrentPage(){
   const scene=teacherBoard.presentation();if(!scene||!teacherPageReady)return;
@@ -765,7 +775,6 @@ function presentCurrentPage(){
   presentationChannel.postMessage(presentationState);sendPresentationTools();
   $("connection").textContent="Presenting "+$("sourcePage").textContent;
 }
-$("presentPage").onclick=presentCurrentPage;
 function teacherPageLabel(page){
   if(!teacherBoardTitle)return "Page "+page;
   return state.pdf?.numPages>1?`${teacherBoardTitle} · Page ${page}`:teacherBoardTitle;
@@ -807,7 +816,7 @@ function updatePageGuides(value){
   }
 }
 function applyGuideSpacing(){
-  const spacing=spacingField.valueAsNumber;
+  const spacing=Math.round(spacingField.valueAsNumber*10)/10;
   if(spacingField.disabled||!teacherPageReady||!fileKey||!Number.isFinite(spacing)||spacing<.5||spacing>20||spacing===guideSpacingFor(fileKey))return;
   guideSpacingChoices.set(fileKey,spacing);
   store.set("paperdesk.teacher.guideSpacing."+fileKey,spacing);
@@ -900,7 +909,7 @@ async function openPDF(file) {
   if(file.size>80_000_000){notice("Choose a PDF under 80 MB.");return;}
   const version=++state.render;
   $("pageJump").disabled=true;
-  for(const id of ["reveal","prev","next","teacherFirstPage","teacherLastPage","presentPage","downloadPDF","downloadDeck"])$(id).disabled=true;
+  for(const id of ["reveal","prev","next","downloadPDF","downloadDeck"])$(id).disabled=true;
   $("sourcePage").textContent="Reading PDF…";
   try {
     const bytes=await file.arrayBuffer();
@@ -915,7 +924,7 @@ async function openPDF(file) {
       const choice=await choosePDFMemory(count);
       if(version!==state.render){await pdf.destroy();return;}
       if(choice==="cancel"){await pdf.destroy();if(state.pdf)await renderPage();else $("sourcePage").textContent="No PDF open";return;}
-      if(choice==="fresh"){currentTeacherKey=null;clearPDFAnnotations(key);page=1;}
+      if(choice==="fresh"){currentTeacherKey=null;clearTeacherAnnotations(key);page=1;}
     }
     $("sourcePage").textContent=`Rendering page ${page}…`;
     const previous=teacherBoardTitle?parkedSlides?.pdf:state.pdf;
@@ -997,52 +1006,20 @@ function updateNextPageTooltip(pdf,page,version){
     if(label&&version===state.render)next.title=`Next page: ${label}`;
   });
 }
-const teacherPagePreview=$("teacherPagePreview");
-const teacherPageThumbnail=$("teacherPageThumbnail");
-async function renderTeacherThumbnail(){
-  if(!teacherPagePreview.open||!$("pdfSlideTitleOptions").matches(":popover-open"))return;
-  if(!teacherPageReady){
-    teacherPageThumbnail.textContent="Open a page to preview it.";
-    return;
-  }
-  const version=state.render,number=state.page;
-  teacherPageThumbnail.textContent="Loading thumbnail…";
-  try{
-    const page=await state.pdf.getPage(number);
-    const size=page.getViewport({scale:1});
-    const viewport=page.getViewport({scale:Math.min(176/size.width,128/size.height)});
-    const canvas=document.createElement("canvas");
-    canvas.width=Math.ceil(viewport.width);
-    canvas.height=Math.ceil(viewport.height);
-    canvas.setAttribute("role","img");
-    canvas.setAttribute("aria-label",`Thumbnail of ${teacherPageLabel(number)}`);
-    await page.render({canvas,viewport}).promise;
-    if(version===state.render&&teacherPagePreview.open)teacherPageThumbnail.replaceChildren(canvas);
-  }catch{
-    if(version===state.render)teacherPageThumbnail.textContent="Thumbnail unavailable.";
-  }
-}
-teacherPagePreview.addEventListener("toggle",()=>{
-  if(teacherPagePreview.open)void renderTeacherThumbnail();
-});
-$("pdfSlideTitleOptions").addEventListener("toggle",event=>{
-  if(event.newState==="open"){
-    void renderTeacherThumbnail();
-    updateDeckAnnotationCount();
-  }
+$("projectionOptions").addEventListener("toggle",event=>{
+  if(event.newState==="open")updateDeckAnnotationCount();
 });
 async function renderPage(savedView){
   $("next").title="Next page";
-  teacherPageThumbnail.replaceChildren();
   teacherPageReady=false;const version=++state.render;
-  $("nextRevealTitleLabel").hidden=true;
+  $("teacherBoard").inert=true;
   updateDeckAnnotationCount();
-  for(const id of ["prev","next","teacherFirstPage","teacherLastPage","reveal","presentPage","downloadPDF","downloadDeck","pageGuides","pageGuideSpacing","teacherSlideTab","teacherBoardTab","centerWhiteboard"])$(id).disabled=true;
+  for(const id of ["prev","next","reveal","downloadPDF","downloadDeck","pageGuides","pageGuideSpacing","teacherSlideTab","teacherBoardTab","centerWhiteboard"])$(id).disabled=true;
   try{
     const page=await state.pdf.getPage(state.page);
     if(version!==state.render)return;
-    currentTeacherKey="paperdesk.teacher."+fileKey+"."+state.page;
-    const saved=store.get(currentTeacherKey,{marks:[]});
+    currentTeacherKey=annotationKey(fileKey,state.page);
+    const saved=readTeacherAnnotations(currentTeacherKey);
     const viewport=page.getViewport({scale:1}),height=viewport.height/viewport.width*1000;
     const frameKey="paperdesk.teacher.frame."+fileKey;
     let pdfFrame=store.get(frameKey);
@@ -1052,7 +1029,7 @@ async function renderPage(savedView){
     const crop=pdfFrame===null?defaultCrop:frameForPage(pdfFrame,height);
     const guides=normalizePageGuides(guideChoices.get(fileKey)??store.get("paperdesk.teacher.guides."+fileKey));
     const guideSpacing=guideSpacingFor(fileKey);
-    await teacherBoard.setSource({page,bytes:pdfBytes,pageNumber:state.page},savedView?.marks??saved.marks??[],{...savedView,crop,guides,guideSpacing});
+    await teacherBoard.setSource({page,bytes:pdfBytes,pageNumber:state.page,annotationKey:currentTeacherKey},savedView?.marks??saved.marks??[],{...savedView,crop,guides,guideSpacing});
     if(version!==state.render)return;
     store.set("paperdesk.teacher.lastPage."+fileKey,state.page);
     $("sourcePage").textContent=state.pdf.numPages>1?teacherPageLabel(state.page)+" / "+state.pdf.numPages:teacherPageLabel(state.page);
@@ -1069,15 +1046,14 @@ async function renderPage(savedView){
       boardTab.setAttribute("aria-label",`Board, page ${state.page} of ${state.pdf.numPages}`);
     }
     $("pageJump").disabled=false;$("pageJump").max=state.pdf.numPages;$("pageJump").value=state.page;
-    $("teacherFirstPage").disabled=$("prev").disabled=state.page<=1;$("teacherLastPage").disabled=$("next").disabled=state.page>=state.pdf.numPages;
+    $("prev").disabled=state.page<=1;$("next").disabled=state.page>=state.pdf.numPages;
     updateNextPageTooltip(state.pdf,state.page,version);
-    updateRevealTitle();
-    $("reveal").disabled=$("presentPage").disabled=$("downloadPDF").disabled=false;
+    $("downloadPDF").disabled=false;
     $("downloadDeck").disabled=exportingDeck||state.pdf.numPages<2;notice("");
-    teacherPageReady=true;updateNextRevealTitle();updateDeckAnnotationCount();void renderTeacherThumbnail();$("centerWhiteboard").disabled=false;if(followClean&&teacherView==="Slide")presentCurrentPage();
+    teacherPageReady=true;syncPresentRevealButton();updateDeckAnnotationCount();$("centerWhiteboard").disabled=false;if(followClean&&teacherView==="Slide")void presentAndRevealPage();
     // With follow off, browsing remains private until Present is clicked.
   }catch(error){if(version===state.render)notice("Could not render this page.");console.error(error);}
-  finally{if(version===state.render){$("teacherSlideTab").disabled=!!teacherBoardTitle&&!parkedSlides;$("teacherBoardTab").disabled=false;}}
+  finally{if(version===state.render){$("teacherBoard").inert=false;$("teacherSlideTab").disabled=!!teacherBoardTitle&&!parkedSlides;$("teacherBoardTab").disabled=false;}}
 }
 const flyouts=[["classPanelToggle","classPanel"],["toolPanelToggle","toolPanel"],["sharedPanelToggle","sharedPanel"]];
 function closeFlyouts({restoreFocus=false}={}){
@@ -1173,17 +1149,6 @@ window.addEventListener("keydown",event=>{
     focusWorkspace(false);
   }else closeFlyouts({restoreFocus:true});
 });
-function goToTeacherPageBoundary(last){
-  if(!teacherPageReady)return;
-  const target=last?state.pdf.numPages:1;
-  if(state.page===target)return;
-  $("pdfSlideTitleOptions").hidePopover();
-  $("pageJump").focus({preventScroll:true});
-  state.page=target;
-  void renderPage();
-}
-$("teacherFirstPage").onclick=()=>goToTeacherPageBoundary(false);
-$("teacherLastPage").onclick=()=>goToTeacherPageBoundary(true);
 $("pageJump").onchange=()=>{
   if(!state.pdf)return;
   const next=Math.max(1,Math.min(state.pdf.numPages,Math.round(Number($("pageJump").value)||1)));
@@ -1200,31 +1165,24 @@ $("focusWorkspace").title="Maximize workspace (Alt+Shift+F)";
 for(const control of [$("focusWorkspace"),...focusExitButtons]){
   control.setAttribute("aria-keyshortcuts","Alt+Shift+F");
 }
-$("reveal").classList.add("reveal-class-action");
-$("reveal").innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4H3v13h18v-5 M8 21h8 M12 17v4 M15 2l1 3 3 1-3 1-1 3-1-3-3-1 3-1z M21 1v4 M19 3h4"/></svg><span>Reveal to class</span><span id="revealTitle"></span>';
-$("reveal").title="Give students their own copy of this page in their workspaces";
-$("reveal").setAttribute("aria-label","Reveal current page to student workspaces");
-// Distinguish launching the clean window from updating its content.
-$("presentPage").before($("openPresentation"));
+$("reveal").classList.add("presentation-action","present-page-action");
+$("reveal").title="Present / Reveal (Alt+Shift+P)";
 $("openPresentation").classList.add("presentation-action","open-screen-action");
 $("openPresentation").innerHTML=icon("screen")+"<span>Open clean screen</span>";
 $("openPresentation").title="Open the separate clean-screen window for your second monitor";
-$("openPresentation").setAttribute("aria-label","Open clean screen window");
-$("presentPage").classList.add("presentation-action","present-page-action");
-$("presentPage").innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M7 4v16l14-8z"/></svg><span>Present page</span>';
-$("presentPage").title="Send the page you are viewing, with its annotations and frame, to the clean screen";
-$("presentPage").setAttribute("aria-label","Present current page on the clean screen");
 $("uploadIcon").innerHTML=icon("upload");
 $("prev").onclick=()=>{state.page--;void renderPage();};
 $("next").onclick=()=>{state.page++;void renderPage();};
 $("prev").setAttribute("aria-keyshortcuts","PageUp");
 $("next").setAttribute("aria-keyshortcuts","PageDown");
 window.addEventListener("keydown",event=>{
-  if(event.defaultPrevented||event.repeat||event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
-  if(state.role!=="teacher"||teacherView!=="Slide"||(document.querySelector("dialog[open]")||openToolbarPopover()))return;
+  if(event.defaultPrevented||event.repeat||event.isComposing||event.ctrlKey||event.metaKey)return;
+  if(state.role!=="teacher"||teacherView!=="Slide"||!$("demoStage").hidden||document.querySelector("dialog[open]")||openToolbarPopover())return;
   if(event.target instanceof Element&&event.target.closest("input,textarea,select,[contenteditable]"))return;
-  if(event.key!=="PageUp"&&event.key!=="PageDown")return;
-  const control=$(event.key==="PageUp"?"prev":"next");
+  const present=event.altKey&&event.shiftKey&&event.code==="KeyP";
+  const navigate=!event.altKey&&!event.shiftKey&&["PageUp","PageDown"].includes(event.key);
+  if(!present&&!navigate)return;
+  const control=$(present?"reveal":event.key==="PageUp"?"prev":"next");
   if(control.disabled)return;
   event.preventDefault();
   control.click();
@@ -1240,75 +1198,41 @@ function updateLastRevealTime(time){
     }
   }
 }
-function revealPageTitle(value,page){
-  return value.trim()||teacherPageLabel(page);
+const revealSourceKey=()=>`${fileKey}:${state.page}`;
+function syncPresentRevealButton(){
+  $("reveal").disabled=!teacherPageReady||(!revealedSourcePages.has(revealSourceKey())&&revealsInProgress.has(revealSourceKey()));
 }
-function queuedRevealKey(page){
-  return JSON.stringify([fileKey,page]);
-}
-function updateNextRevealTitle(){
-  const next=state.page+1;
-  $("nextRevealTitleLabel").hidden=next>state.pdf.numPages;
-  $("nextRevealTitlePage").textContent="Queue reveal title for page "+next;
-  $("nextRevealTitle").value=queuedRevealTitles.get(queuedRevealKey(next))??"";
-}
-$("nextRevealTitle").addEventListener("input",event=>{
-  if(!teacherPageReady||state.page>=state.pdf.numPages)return;
-  const key=queuedRevealKey(state.page+1),value=event.currentTarget.value.trim();
-  if(value)queuedRevealTitles.set(key,value);
-  else queuedRevealTitles.delete(key);
-});
-function updateRevealTitle(){
-  const field=$("pdfSlideTitle");
-  const queued=queuedRevealTitles.get(queuedRevealKey(state.page))??"";
-  field.placeholder=queued;
-  $("resetRevealTitle").disabled=!field.value&&!queued;
-  const label=revealPageTitle(field.value.trim()||queued,state.page);
-  $("revealTitle").textContent=label;
-  $("reveal").setAttribute("aria-label","Reveal to class: "+label);
-  $("reveal").title="Reveal to class: "+label;
-}
-$("pdfSlideTitle").addEventListener("input",()=>{
-  if(teacherPageReady)updateRevealTitle();
-});
-$("resetRevealTitle").onclick=()=>{
-  const field=$("pdfSlideTitle");
-  queuedRevealTitles.delete(queuedRevealKey(state.page));
-  field.value="";
-  field.focus({preventScroll:true});
-  if(teacherPageReady)updateRevealTitle();
-};
-$("reveal").onclick=async()=>{
-  const page=state.page;
-  const title=$("pdfSlideTitle"),enteredTitle=title.value;
-  const queueKey=queuedRevealKey(page),queuedTitle=queuedRevealTitles.get(queueKey);
-  const label=revealPageTitle(enteredTitle.trim()||queuedTitle||"",page);
-  const sourceKey=JSON.stringify([fileKey,page,label]);
-  if(revealedSourcePages.has(sourceKey)&&!confirm(`“${label}” was already revealed from this page. Reveal it again?`))return;
-  const session=state.sessionVersion;
-  $("reveal").disabled=true;
+async function presentAndRevealPage(){
+  if(!teacherPageReady||!state.room||!presentationChannel||!$("demoStage").hidden)return;
+  presentCurrentPage();
+  const sourceKey=revealSourceKey();
+  if(revealedSourcePages.has(sourceKey)||revealsInProgress.has(sourceKey))return;
+  const session=state.sessionVersion,page=state.page;
+  const label=teacherPageLabel(page);
+  revealsInProgress.add(sourceKey);
+  syncPresentRevealButton();
   try{
     const [native,image]=await Promise.all([teacherBoard.nativePDF(),teacherBoard.snapshot()]);
-    if(native.length>8*1024*1024)throw new Error("This native PDF page exceeds the 8 MB upload limit. It has not been compressed.");
+    if(native.length>8*1024*1024)throw new Error("This native PDF page exceeds the 8 MB upload limit.");
     if(session!==state.sessionVersion)return;
-    await api(roomPath()+"/slides",{method:"POST",token:state.token,body:{
-      label,pdf:bytesToBase64(native),image:image.toDataURL("image/jpeg",.8)
+    const result=await api(roomPath()+"/slides",{method:"POST",token:state.token,body:{
+      label,sourceKey,pdf:bytesToBase64(native),image:image.toDataURL("image/jpeg",.8)
     }});
     if(session!==state.sessionVersion)return;
     revealedSourcePages.add(sourceKey);
-    updateLastRevealTime(new Date());
-    if(queuedRevealTitles.get(queueKey)===queuedTitle)queuedRevealTitles.delete(queueKey);
-    if(teacherPageReady){updateRevealTitle();updateNextRevealTitle();}
-    if(queuedRevealKey(state.page)===queueKey&&title.value===enteredTitle){
-      title.value="";
-      if(teacherPageReady)updateRevealTitle();
-      const options=$("pdfSlideTitleOptions");
-      if(!options.contains(document.activeElement))options.hidePopover?.();
+    if(!result.existing)updateLastRevealTime(new Date());
+    $("connection").textContent=result.existing?`Page ${page} presented · already revealed`:`Page ${page} revealed`;
+    void refresh();
+  }catch(error){
+    if(session===state.sessionVersion)notice("Clean screen updated. Student reveal failed: "+error.message);
+  }finally{
+    if(session===state.sessionVersion){
+      revealsInProgress.delete(sourceKey);
+      syncPresentRevealButton();
     }
-    $("connection").textContent="Native PDF page "+page+" revealed";void refresh();
-  }catch(error){notice(error.message);}
-  finally{if(session===state.sessionVersion&&page===state.page&&teacherPageReady)$("reveal").disabled=false;}
-};
+  }
+}
+$("reveal").onclick=presentAndRevealPage;
 function downloadPDFFile(bytes,filename){
   const url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));
   const link=document.createElement("a");
@@ -1326,11 +1250,11 @@ function deckMarksByPage(){
   const activePage=state.page,activeMarks=teacherBoard.getMarks();
   return Array.from({length:state.pdf.numPages},(_,index)=>{
     const page=index+1;
-    return page===activePage?activeMarks:store.get(`paperdesk.teacher.${fileKey}.${page}`,{marks:[]}).marks||[];
+    return page===activePage?activeMarks:readTeacherAnnotations(annotationKey(fileKey,page)).marks||[];
   });
 }
 function updateDeckAnnotationCount(){
-  if(!$("pdfSlideTitleOptions").matches(":popover-open"))return;
+  if(!$("projectionOptions").matches(":popover-open"))return;
   const label=$("deckAnnotationCount");
   label.hidden=$("downloadDeck").disabled||!teacherPageReady;
   if(label.hidden)return;

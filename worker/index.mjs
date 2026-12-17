@@ -69,7 +69,7 @@ async function cloudAPI(request,env,path){
   const token=request.headers.get("authorization")?.match(/^Bearer ([A-Za-z0-9_-]{32,64})$/)?.[1];
   const teacher=!!token && await digest(token)===room.teacher_hash;
   if(!section && method==="GET"){
-    const slides=await all("SELECT id,label,graph,CASE WHEN pdf_key IS NOT NULL THEN 1 ELSE 0 END AS native FROM slides WHERE room=? ORDER BY id",code);
+    const slides=await all("SELECT id,label,graph,source_key AS sourceKey,CASE WHEN pdf_key IS NOT NULL THEN 1 ELSE 0 END AS native FROM slides WHERE room=? ORDER BY id",code);
     return response({code,title:room.title,teacher,slides:slides.map(slide=>({...slide,graph:slide.graph?JSON.parse(slide.graph):null}))});
   }
   if(!section && method==="DELETE"){
@@ -82,13 +82,27 @@ async function cloudAPI(request,env,path){
   }
   if(section==="slides" && method==="POST" && !id){
     if(!teacher)fail(403,"Teacher access is required.");
-    const input=await body(request,14_500_000),image=jpeg(input.image),graph=graphJSON(input.graph),pdf=nativePDF(input.pdf);
+    const input=await body(request,14_500_000);
+    const sourceKey=input.sourceKey??null;
+    if(sourceKey!==null&&(typeof sourceKey!=="string"||!/^([a-f0-9]{64}|board-[a-f0-9-]{36}):[1-9][0-9]{0,7}$/.test(sourceKey)))fail(400,"Invalid slide source.");
+    const findExisting=()=>first("SELECT id,label FROM slides WHERE room=? AND source_key=?",code,sourceKey);
+    if(sourceKey){
+      const existing=await findExisting();
+      if(existing)return response({...existing,existing:true});
+    }
+    const image=jpeg(input.image),graph=graphJSON(input.graph),pdf=nativePDF(input.pdf);
     const key=code+"/slides/"+random(12)+".jpg",pdfKey=pdf?code+"/slides/"+random(12)+".pdf":null,label=text(input.label,90,"Revealed slide");
     await BUCKET.put(key,image,{httpMetadata:{contentType:"image/jpeg"}});
     try{
       if(pdf)await BUCKET.put(pdfKey,pdf,{httpMetadata:{contentType:"application/pdf"}});
-      const result=await DB.prepare("INSERT INTO slides(room,label,graph,object_key,pdf_key) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM rooms WHERE code=?) AND (SELECT count(*) FROM slides WHERE room=?)<100").bind(code,label,graph,key,pdfKey,code,code).run();
-      if(!result.meta.changes)fail(409,"Class ended or its 100-slide limit was reached.");
+      const result=await DB.prepare("INSERT OR IGNORE INTO slides(room,label,graph,object_key,pdf_key,source_key) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM rooms WHERE code=?) AND (SELECT count(*) FROM slides WHERE room=?)<100").bind(code,label,graph,key,pdfKey,sourceKey,code,code).run();
+      if(!result.meta.changes){
+        const existing=sourceKey?await findExisting():null;
+        if(!existing)fail(409,"Class ended or its 100-slide limit was reached.");
+        await BUCKET.delete(key);
+        if(pdfKey)await BUCKET.delete(pdfKey);
+        return response({...existing,existing:true});
+      }
       return response({id:result.meta.last_row_id,label},201);
     }catch(error){await BUCKET.delete(key);if(pdfKey)await BUCKET.delete(pdfKey);throw error;}
   }

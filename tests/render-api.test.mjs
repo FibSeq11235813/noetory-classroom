@@ -25,7 +25,8 @@ test('Render API tracks activity and replaces repeat shares without losing priva
   const student=await req(path+'/students',{method:'POST',status:201,body:{name:'Abbie'}});
   const other=await req(path+'/students',{method:'POST',status:201,body:{name:'Brian'}});
   const jpeg='data:image/jpeg;base64,'+Buffer.from([255,216,...Array(12).fill(1),255,217]).toString('base64');
-  const slide=await req(path+'/slides',{method:'POST',status:201,token:teacher,body:{label:'Page 1',image:jpeg}});
+  const sourceKey='a'.repeat(64)+':1';
+  const slide=await req(path+'/slides',{method:'POST',status:201,token:teacher,body:{label:'Page 1',image:jpeg,sourceKey}});
   const mark={kind:'line',points:[{x:1,y:2},{x:3,y:4}],width:1,opacity:1,color:'#174a87'};
   const board={version:1,view:'slide',slide:slide.id,sourceHeight:700,logicalHeight:1130,scratch:false,marks:[mark,{kind:"text",text:"hello wrapped world",fontSize:24,align:"left",color:"#174a87",points:[{x:10,y:20},{x:110,y:120}],width:1,opacity:1}]};
   const plane={kind:'coordinatePlane',points:[{x:150,y:150},{x:30,y:30},{x:270,y:270}],width:1.4,opacity:1,color:'#174a87',plane:{...planeDefaults,yStep:5}};
@@ -42,6 +43,12 @@ test('Render API tracks activity and replaces repeat shares without losing priva
   assert.equal((await req(path+'/students/'+student.id+'/feedback',{token:student.token})).feedback[0].comment,'Good reasoning');
   assert.equal((await req(path+'/students/'+other.id+'/feedback',{token:other.token})).feedback.length,0);
   await req(path+'/students/'+student.id+'/feedback',{token:other.token,status:403});
+  assert.deepEqual((await req(path+'/submissions/'+submission.id+'/work',{token:teacher})).work.marks,board.marks);
+  const duplicate=await req(path+'/slides',{method:'POST',token:teacher,body:{label:'Updated title',image:jpeg,sourceKey}});
+  assert.deepEqual(duplicate,{id:slide.id,label:'Page 1',existing:true});
+  const {slides}=await req(path,{token:teacher});
+  assert.equal(slides.length,1);
+  assert.equal(slides[0].sourceKey,sourceKey);
   assert.deepEqual((await req(path+'/submissions/'+submission.id+'/work',{token:teacher})).work.marks,board.marks);
   const inbox=(await req(path+'/submissions',{token:teacher})).submissions;assert.equal(inbox[0].name,'Abbie');assert.equal(inbox[0].participant_id,student.id);
   const revised={slide:slide.id,participantId:student.id,image:jpeg,work:{version:1,type:'slide',marks:[{...mark,width:3}]}};

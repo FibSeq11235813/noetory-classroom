@@ -5,6 +5,8 @@ import {Script,createContext} from "node:vm";
 
 const asset=name=>readFile(new URL("../public/"+name,import.meta.url),"utf8");
 
+const awaitedCode=Object.fromEntries(await Promise.all(["equation-balance","outfit-trail"].map(async name=>[name,await asset(name+".js")])));
+
 test("demo pages load packaged assets without inline executable code",async()=>{
   for(const name of ["equation-balance","outfit-trail"]){
     const html=await asset(name+".html");
@@ -13,7 +15,6 @@ test("demo pages load packaged assets without inline executable code",async()=>{
     assert.doesNotThrow(()=>new Script(awaitedCode[name]));
   }
 });
-const awaitedCode=Object.fromEntries(await Promise.all(["equation-balance","outfit-trail"].map(async name=>[name,await asset(name+".js")])));
 
 test("worktable shortcuts expand into individual place values and regroup without changing mass",()=>{
   const code=awaitedCode["equation-balance"].split('$("guided").onclick')[0];

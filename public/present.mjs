@@ -1,8 +1,8 @@
 import {createDemoProjection} from "./demo-stage.mjs";
-import {normalizePageGuides} from "./page-guides.mjs";
+import {normalizePageGuides} from "./page-guides.mjs?sync=821";
 import {createClassTimer} from "./class-timer.mjs?sync=829";
 import {createPresentationTools} from "./presentation-tools.mjs?sync=81";
-import {createWhiteboard,loadPDF} from "./whiteboard.mjs?sync=820";
+import {createWhiteboard,loadPDF} from "./whiteboard.mjs?sync=821";
 const board=createWhiteboard(document.getElementById("presentationBoard"),{readOnly:true});
 const toolHost=document.createElement("div");document.body.append(toolHost);const tools=createPresentationTools(toolHost,guide=>board.setToolOverlay(guide));
 const timerHost=document.createElement("div");timerHost.className="clean-class-timer";document.body.append(timerHost);const classTimer=createClassTimer(timerHost);

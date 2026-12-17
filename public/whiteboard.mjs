@@ -1,5 +1,5 @@
 import {formatTimerSeconds} from "./class-timer-state.mjs?sync=828";
-import {normalizePageGuides,normalizeGuideSpacing,paintPageGuides} from "./page-guides.mjs";
+import {normalizePageGuides,normalizeGuideSpacing,paintPageGuides} from "./page-guides.mjs?sync=821";
 import {paintIntersection} from "./graph-intersections.mjs";
 import {planeDefaults,planeHandles,resizePlane,planeContains,planeCoordinates,nearestPlaneLattice,planeLineEnds,refreshPlaneLines} from "./coordinate-plane.mjs";
 import {textImage,textLayout,resizeTextBox} from "./text-object.mjs";
@@ -65,8 +65,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
       </div>
       <div class="actions">
         <div class="ink-swatches"></div><select class="pen-preset" aria-label="Apply a pen preset" hidden><option value="">Pen presets</option><option value="working">Working · 0.5</option><option value="emphasis">Emphasis · 2</option><option value="correction">Correction · 1</option></select><label class="ink-color-label">Color <input class="ink-color" type="color" value="#174a87"></label>
-        <label><input class="object-snap" type="checkbox" checked>Snap to geometry</label><label title="Snap to whole-number coordinates on a coordinate plane"><input class="integer-coordinate-snap" type="checkbox"> Integer snap</label><label class="rect-fill-label" hidden><input class="rect-fill" type="checkbox">Filled rectangle</label><label class="line-arrows-label" hidden>Arrows <select class="line-arrows"><option value="none">None</option><option value="end">End</option><option value="start">Start</option><option value="both">Both ends</option></select></label><label class="ink-width-label">Width <input class="ink-width" aria-label="Pen width" type="number" min=".1" max="60" step=".1" value="0.5"></label><button class="eraser-small" type="button" title="Set eraser width to 5" hidden>Small eraser</button>
-        <label>Opacity % <input class="ink-opacity" aria-label="Ink opacity" type="number" min="5" max="100" value="100"></label>
+        <label><input class="object-snap" type="checkbox" checked>Snap to geometry</label><label title="Snap to whole-number coordinates on a coordinate plane"><input class="integer-coordinate-snap" type="checkbox"> Integer snap</label><label class="rect-fill-label" hidden><input class="rect-fill" type="checkbox">Filled rectangle</label><label class="line-arrows-label" hidden>Arrows <select class="line-arrows"><option value="none">None</option><option value="end">End</option><option value="start">Start</option><option value="both">Both ends</option></select></label><label class="ink-width-label">Width <input class="ink-width" aria-label="Pen width" type="number" min=".1" max="60" step=".1" value="0.5"></label><label class="ink-opacity-label">Opacity % <input class="ink-opacity" aria-label="Ink opacity" type="number" min="5" max="100" value="100"></label><button class="eraser-small" type="button" title="Set eraser width to 5" hidden>Small eraser</button>
         <label class="ink-pattern-label">Line style <select class="ink-pattern"><option>Solid</option><option>Dashed</option><option>Dotted</option></select></label>
         <label>Input mode <select class="input-mode" aria-label="Drawing input mode"><option value="pointer">Standard pen / touch</option><option value="mouse">Bamboo / legacy mouse</option></select></label><label><input class="ink-stabilize" type="checkbox">Stabilize strokes</label><label><input class="ink-snap" type="checkbox">Snap</label><label title="Optional variable width for compatible pens. Stable fixed width is the default."><input class="ink-pressure" type="checkbox">Pen pressure</label>
       </div>
@@ -161,7 +160,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
   const settingsRow=find(".board-tools > .actions"),advanced=document.createElement("details");
   advanced.className="advanced-ink-settings";
   advanced.innerHTML=`<summary title="Input and ink settings" aria-label="Input and ink settings">${icon("settings")}</summary><div class="advanced-ink-content"></div>`;
-  for(const element of [...settingsRow.children])if(element.querySelector?.(".input-mode,.ink-stabilize,.ink-snap,.ink-pressure,.ink-opacity"))advanced.lastElementChild.append(element);
+  for(const element of [...settingsRow.children])if(element.querySelector?.(".input-mode,.ink-stabilize,.ink-snap,.ink-pressure"))advanced.lastElementChild.append(element);
   settingsRow.append(advanced);
   const footer=find(".board-tools").children[1];footer.classList.add("board-footer");footer.hidden=readOnly;
   footer.addEventListener("focusin",event=>{

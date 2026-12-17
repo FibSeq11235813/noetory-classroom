@@ -46,6 +46,8 @@ db.exec(`
 `);
 if(!db.prepare("PRAGMA table_info(slides)").all().some(column=>column.name==="graph"))db.exec("ALTER TABLE slides ADD COLUMN graph TEXT");
 if(!db.prepare("PRAGMA table_info(slides)").all().some(column=>column.name==="pdf"))db.exec("ALTER TABLE slides ADD COLUMN pdf BLOB");
+if(!db.prepare("PRAGMA table_info(slides)").all().some(column=>column.name==="source_key"))db.exec("ALTER TABLE slides ADD COLUMN source_key TEXT");
+db.exec("CREATE UNIQUE INDEX IF NOT EXISTS slide_room_source_idx ON slides(room,source_key)");
 if(!db.prepare("PRAGMA table_info(submissions)").all().some(column=>column.name==="work"))db.exec("ALTER TABLE submissions ADD COLUMN work TEXT");
 if(!db.prepare("PRAGMA table_info(rooms)").all().some(column=>column.name==="timer"))db.exec("ALTER TABLE rooms ADD COLUMN timer TEXT");
 if(!db.prepare("PRAGMA table_info(rooms)").all().some(column=>column.name==="tools"))db.exec("ALTER TABLE rooms ADD COLUMN tools TEXT");
@@ -57,8 +59,9 @@ const query=Object.fromEntries(Object.entries({
   room:"SELECT * FROM rooms WHERE code=?",
   create:"INSERT INTO rooms(code,title,teacher_hash) VALUES(?,?,?)",
   remove:"DELETE FROM rooms WHERE code=?",
-  slides:"SELECT id,label,graph,CASE WHEN pdf IS NOT NULL THEN 1 ELSE 0 END AS native FROM slides WHERE room=? ORDER BY id",
-  addSlide:"INSERT INTO slides(room,label,image,graph,pdf) VALUES(?,?,?,?,?)",
+  slides:"SELECT id,label,graph,source_key AS sourceKey,CASE WHEN pdf IS NOT NULL THEN 1 ELSE 0 END AS native FROM slides WHERE room=? ORDER BY id",
+  addSlide:"INSERT INTO slides(room,label,image,graph,pdf,source_key) VALUES(?,?,?,?,?,?)",
+  slideBySource:"SELECT id,label FROM slides WHERE room=? AND source_key=?",
   slide:"SELECT image,pdf FROM slides WHERE room=? AND id=?",
   submissions:`SELECT s.id,s.slide,s.name,s.time,s.participant_id,s.rating,s.comment,s.feedback_time,s.original_share_time
     FROM submissions s WHERE s.room=? AND (s.participant_id IS NULL OR s.id=(
@@ -280,6 +283,12 @@ async function api(req,res,path) {
     if(!teacher) fail(403,"Teacher access is required.");
     const body=await json(req,14_500_000);
     if (!body || typeof body!=="object") fail(400,"Invalid request.");
+    const sourceKey=body.sourceKey??null;
+    if(sourceKey!==null&&(typeof sourceKey!=="string"||!/^([a-f0-9]{64}|board-[a-f0-9-]{36}):[1-9][0-9]{0,7}$/.test(sourceKey)))fail(400,"Invalid slide source.");
+    if(sourceKey){
+      const existing=query.slideBySource.get(code,sourceKey);
+      if(existing)return send(res,200,{...existing,existing:true});
+    }
     let pdf=null;
     if(body.pdf!=null){
       if(typeof body.pdf!=="string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(body.pdf))fail(400,"Invalid PDF data.");
@@ -290,7 +299,7 @@ async function api(req,res,path) {
     const image=jpeg(body.image), slideLabel=label(body.label,90,"Revealed slide");
     if(!query.room.get(code)) fail(404,"Class session has ended.");
     if(query.slides.all(code).length>=100) fail(409,"This room already has 100 slides.");
-    const {lastInsertRowid}=query.addSlide.run(code,slideLabel,image,body.graph?JSON.stringify(body.graph):null,pdf);
+    const {lastInsertRowid}=query.addSlide.run(code,slideLabel,image,body.graph?JSON.stringify(body.graph):null,pdf,sourceKey);
     return send(res,201,{id:Number(lastInsertRowid),label:slideLabel});
   }
   if(section==="slides" && method==="GET" && id) {
