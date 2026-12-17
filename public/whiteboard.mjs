@@ -1,5 +1,5 @@
 import {formatTimerSeconds} from "./class-timer-state.mjs?sync=828";
-import {normalizePageGuides,normalizeGuideSpacing,paintPageGuides} from "./page-guides.mjs?sync=821";
+import {normalizePageGuides,normalizeGuideSpacing,normalizeGuideOffset,paintPageGuides} from "./page-guides.mjs?sync=822";
 import {paintIntersection} from "./graph-intersections.mjs";
 import {planeDefaults,planeHandles,resizePlane,planeContains,planeCoordinates,nearestPlaneLattice,planeLineEnds,refreshPlaneLines} from "./coordinate-plane.mjs";
 import {textImage,textLayout,resizeTextBox} from "./text-object.mjs";
@@ -65,7 +65,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
       </div>
       <div class="actions">
         <div class="ink-swatches"></div><select class="pen-preset" aria-label="Apply a pen preset" hidden><option value="">Pen presets</option><option value="working">Working · 0.5</option><option value="emphasis">Emphasis · 2</option><option value="correction">Correction · 1</option></select><label class="ink-color-label">Color <input class="ink-color" type="color" value="#174a87"></label>
-        <label><input class="object-snap" type="checkbox" checked>Snap to geometry</label><label title="Snap to whole-number coordinates on a coordinate plane"><input class="integer-coordinate-snap" type="checkbox"> Integer snap</label><label class="rect-fill-label" hidden><input class="rect-fill" type="checkbox">Filled rectangle</label><label class="line-arrows-label" hidden>Arrows <select class="line-arrows"><option value="none">None</option><option value="end">End</option><option value="start">Start</option><option value="both">Both ends</option></select></label><label class="ink-width-label">Width <input class="ink-width" aria-label="Pen width" type="number" min=".1" max="60" step=".1" value="0.5"></label><label class="ink-opacity-label">Opacity % <input class="ink-opacity" aria-label="Ink opacity" type="number" min="5" max="100" value="100"></label><button class="eraser-small" type="button" title="Set eraser width to 5" hidden>Small eraser</button>
+        <label><input class="object-snap" type="checkbox" checked>Snap to geometry</label><label class="rect-fill-label" hidden><input class="rect-fill" type="checkbox">Filled rectangle</label><label class="line-arrows-label" hidden>Arrows <select class="line-arrows"><option value="none">None</option><option value="end">End</option><option value="start">Start</option><option value="both">Both ends</option></select></label><label class="ink-width-label">Width <input class="ink-width" aria-label="Pen width" type="number" min=".1" max="60" step=".1" value="0.5"></label><label class="ink-opacity-label">Opacity % <input class="ink-opacity" aria-label="Ink opacity" type="number" min="5" max="100" value="100"></label><button class="eraser-small" type="button" title="Set eraser width to 5" hidden>Small eraser</button>
         <label class="ink-pattern-label">Line style <select class="ink-pattern"><option>Solid</option><option>Dashed</option><option>Dotted</option></select></label>
         <label>Input mode <select class="input-mode" aria-label="Drawing input mode"><option value="pointer">Standard pen / touch</option><option value="mouse">Bamboo / legacy mouse</option></select></label><label><input class="ink-stabilize" type="checkbox">Stabilize strokes</label><label><input class="ink-snap" type="checkbox">Snap</label><label title="Optional variable width for compatible pens. Stable fixed width is the default."><input class="ink-pressure" type="checkbox">Pen pressure</label>
       </div>
@@ -536,7 +536,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
       const point=nearbyPlanePoint(at);
       if(point){snapIndicator={...point.points[0],kind:"point"};return point.points[0];}
     }
-    const result=find(".object-snap").checked?snapGeometry(at,marks,12/scale,{lines,lattice:["line","point"].includes(tool),integerCoordinates:find(".integer-coordinate-snap").checked}):{point:at,target:false};
+    const result=find(".object-snap").checked?snapGeometry(at,marks,12/scale,{lines,lattice:["line","point"].includes(tool)}):{point:at,target:false};
     snapIndicator=result.target?{...result.point,kind:result.kind}:null;return result.point;
   }
   function geometry(){
@@ -854,7 +854,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     }
     context.setLineDash([]);context.beginPath();context.arc(0,0,5,0,Math.PI*2);context.fillStyle="#176cc7";context.fill();context.restore();
   }
-  let pageGuides="none",guideSpacing=normalizeGuideSpacing();
+  let pageGuides="none",guideSpacing=normalizeGuideSpacing(),guideOffset={x:0,y:0};
   function redraw(){
     if(drawFrame!==undefined)return;
     drawFrame=requestAnimationFrame(()=>{
@@ -863,7 +863,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
       ink.setTransform(scale*tile.dpr,0,0,scale*tile.dpr,-tile.x*tile.dpr,-tile.y*tile.dpr);
       paintPageGuides(ink,pageGuides,originalHeight,{
         x:tile.x/scale,y:tile.y/scale,width:tile.width/scale,height:tile.height/scale
-      },scale,guideSpacing);
+      },scale,guideSpacing,guideOffset);
       for(const mark of marks)paintMark(ink,mark);
       const selection=liveSelection();
       const selectionLabel=selection.length?`Selection (${selection.length})`:"Selection";
@@ -1187,7 +1187,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
         }else if(mark.kind==="point"&&active.objectSelected.size===1){
           const original=mark.points[0],destination={x:original.x+dx,y:original.y+dy};
           const plane=pointPlane(mark,destination);
-          const nearest=plane&&find(".object-snap").checked?nearestPlaneLattice(destination,plane,find(".integer-coordinate-snap").checked):null;
+          const nearest=plane&&find(".object-snap").checked?nearestPlaneLattice(destination,plane):null;
           snapIndicator=nearest&&distance(destination,nearest)<=12/scale?{...nearest,kind:"lattice"}:null;
           const target=snapIndicator?nearest:destination;
           moved=target.x===original.x&&target.y===original.y?mark:{...mark,points:[target]};
@@ -1617,6 +1617,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     logicalHeight=originalHeight+Math.max(220,430);
     pageGuides=normalizePageGuides(view.guides);
     guideSpacing=normalizeGuideSpacing(view.guideSpacing);
+    guideOffset=view.guideOffset??{x:0,y:0};
     initialRegion=normalizeFrame(view.initialRegion,originalHeight);
     crop=normalizeFrame(view.crop,originalHeight,readOnly?.01:40);
     editingFrame=false;positionFrame();
@@ -1684,7 +1685,12 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     return output.toDataURL("image/png");
   }
   return {setSource,fit,restorePenWidth,
-    setPageGuides:(value,spacing)=>{pageGuides=normalizePageGuides(value);guideSpacing=normalizeGuideSpacing(spacing);redraw();},
+    setPageGuides:(value,spacing,offset)=>{
+      pageGuides=normalizePageGuides(value);
+      guideSpacing=normalizeGuideSpacing(spacing);
+      guideOffset={x:normalizeGuideOffset(offset?.x),y:normalizeGuideOffset(offset?.y)};
+      redraw();
+    },
     capturePageView:()=>({zoom,scroll:[viewport.scrollLeft,viewport.scrollTop],marks:clone(marks),history:{undo,redo}}),
     getToolOverlay:()=>guide&&allowedTools[tool]&&instruments.includes(tool)?{tool,center:{...guide},radius:radius(),rotation:rotation(),angle:compassAngle,locked:compassLocked,color:find(".ink-color").value,tip:find(".compass-tip").selectedOptions[0].textContent}:null,
     setToolOverlay:value=>{mirroredGuide=value;redraw();},
@@ -1710,7 +1716,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     exitFrameEdit:()=>{editingFrame=false;positionFrame();positionEraser();},
     setCrop:value=>{const next=normalizeFrame(value,originalHeight,readOnly?.01:40);if(JSON.stringify(crop)===JSON.stringify(next))return;crop=next;if(readOnly)fit();else positionFrame();},
     getDisplayMarks:()=>clone(draft&&!draft.guideOnly?[...marks,draft]:marks),
-    presentation:()=>source?{bytes:source.bytes,pageNumber:source.pageNumber,image:source.image?.src,marks:clone(marks),height:originalHeight,crop:clone(crop),guides:pageGuides,guideSpacing}:null,
+    presentation:()=>source?{bytes:source.bytes,pageNumber:source.pageNumber,image:source.image?.src,marks:clone(marks),height:originalHeight,crop:clone(crop),guides:pageGuides,guideSpacing,guideOffset}:null,
     getSource:()=>source,status,
     getLogicalHeight:()=>logicalHeight,
     legacyMarks:values=>Array.isArray(values)?values.map(mark=>{

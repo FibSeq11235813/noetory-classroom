@@ -1,5 +1,5 @@
 import {mountDemoStage} from "./demo-stage.mjs";
-import {normalizePageGuides,normalizeGuideSpacing} from "./page-guides.mjs?sync=821";
+import {normalizePageGuides,normalizeGuideSpacing,normalizeGuideOffset} from "./page-guides.mjs?sync=822";
 import {installToolbarPopovers} from "./toolbar-popovers.mjs";
 import {installNumericWheel} from "./numeric-wheel.mjs";
 import {createAdaptiveFraming} from "./adaptive-frame.mjs";
@@ -12,7 +12,7 @@ import {createClassTimer} from "./class-timer.mjs?sync=830";
 import {icon,iconButton} from "./ui-icons.mjs";
 import {frameForPage,preferredSlideFrame,standardSlideFrame} from "./presentation-frame.mjs?sync=84";
 import {createGraph} from "./graph.mjs?sync=845";
-import {createWhiteboard,loadPDF,bytesToBase64} from "./whiteboard.mjs?sync=821";
+import {createWhiteboard,loadPDF,bytesToBase64} from "./whiteboard.mjs?sync=822";
 import {paintMark,loadMarkImages,saveAnnotation} from "./marks.mjs";
 let sessionTools=defaultStudentToolPolicy();
 const $=id=>document.getElementById(id);
@@ -417,6 +417,15 @@ function clearTeacherAnnotations(documentKey){
 const guideSpacingChoices=new Map();
 const guideSpacingFor=key=>normalizeGuideSpacing(guideSpacingChoices.get(key)??store.get("paperdesk.teacher.guideSpacing."+key));
 const spacingField=$("pageGuideSpacing");
+const guideOffsetFields={x:$("guideOffsetX"),y:$("guideOffsetY")};
+const guideOffsetChoices=new Map();
+const guideOffsetFor=key=>guideOffsetChoices.get(key)??store.get("paperdesk.teacher.guideOffset."+key)??{x:0,y:0};
+function syncGuideOffsetFields(pattern,offset){
+  for(const [axis,field] of Object.entries(guideOffsetFields)){
+    field.value=normalizeGuideOffset(offset[axis]);
+    field.disabled=pattern==="none"||(axis==="x"&&pattern.startsWith("ruled"));
+  }
+}
 function savePageGuides(key,value){
   guideChoices.set(key,value);
   store.set("paperdesk.teacher.guides."+key,value);
@@ -530,11 +539,10 @@ function updateAdaptiveMode(value){
   scheduleInkPresentation();
 }
 function syncFollowButton(){
-  $("centerWhiteboard").hidden=teacherView==="Graph";
   const workspace=teacherView==="Graph"?"Graph":teacherBoardTitle?"Board":"Slides";
   const button=$("followClean");
   button.setAttribute("aria-pressed",String(followClean));
-  button.textContent=followClean?`Follow view: ${workspace}`:"Follow view: Locked";
+  button.textContent=followClean?`Follow view: ${workspace}`:"Follow view: Off";
   button.title=followClean?"Clean screen follows the active canvas. Click to lock the current view.":"The clean-screen view is locked. New ink can still appear, and Expand ink can widen the frame. Click to follow the active canvas.";
 }
 function updateFollowMode(value,{manual=false}={}){
@@ -567,11 +575,6 @@ function scheduleViewportPresentation(){
   },75);
 }
 $("followClean").onclick=()=>updateFollowMode(!followClean);syncFollowButton();
-$("centerWhiteboard").onclick=()=>{
-  if(!teacherPageReady||teacherView!=="Slide")return;
-  teacherBoard.fitDefaultView();
-  followActiveCanvas();
-};
 $("adaptiveClean").onclick=()=>updateAdaptiveMode(!adaptiveClean);syncAdaptiveButton();
 const framePreferenceKey="paperdesk.teacher.defaultFrame";
 function currentPageDimensions(){return teacherBoard.getSource()?.page?.getViewport({scale:1})??null;}
@@ -658,7 +661,7 @@ const scheduleToolPresentation=watchPresentationTools($("teacherBoard"),data=>pr
 function sendPresentationTools(){presentationChannel.postMessage(capturePresentationTools($("teacherBoard"),presentationGuide()));}
 const clearPDFButton=document.createElement("button");clearPDFButton.textContent="Clear this PDF’s annotations";
 clearPDFButton.title="Clear saved teacher annotations on every page of the open PDF";
-$("example").after(clearPDFButton);
+$("copyJoinLinkBesideField").after(clearPDFButton);
 clearPDFButton.onclick=async()=>{
   if(!state.pdf||!fileKey){notice("Open a PDF first.");return;}
   if(!confirm("Clear all teacher annotations on every page of this PDF? This also removes the browser’s saved annotations for this PDF. Your clean-screen frame stays."))return;
@@ -801,18 +804,21 @@ async function activateTeacherDocument(entry){
   if(entry.title)$("sourcePage").textContent="Opening Board…";
   await renderPage(entry.view);
 }
-function updatePageGuides(value){
+function updatePageGuides(value,{refreshOffsetFields=true}={}){
   if(!teacherPageReady||!fileKey)return;
   savePageGuides(fileKey,value);
   $("pageGuides").value=value;
   if(teacherBoardTitle)$("boardTemplate").value=value;
   const spacing=guideSpacingFor(fileKey);
   spacingField.disabled=value==="none";
-  teacherBoard.setPageGuides(value,spacing);
+  const offset=guideOffsetFor(fileKey);
+  if(refreshOffsetFields)syncGuideOffsetFields(value,offset);
+  teacherBoard.setPageGuides(value,spacing,offset);
   if(presentationState&&presentedKey===currentTeacherKey){
     presentationState.guides=value;
     presentationState.guideSpacing=spacing;
-    presentationChannel.postMessage({type:"guides",sourceKey:presentedKey,guides:value,guideSpacing:spacing});
+    presentationState.guideOffset=offset;
+    presentationChannel.postMessage({type:"guides",sourceKey:presentedKey,guides:value,guideSpacing:spacing,guideOffset:offset});
   }
 }
 function applyGuideSpacing(){
@@ -827,6 +833,24 @@ spacingField.onchange=()=>{
   spacingField.value=Number.isFinite(spacingField.valueAsNumber)?normalizeGuideSpacing(spacingField.valueAsNumber):guideSpacingFor(fileKey);
   applyGuideSpacing();
 };
+for(const [axis,field] of Object.entries(guideOffsetFields)){
+  field.oninput=()=>{
+    const value=field.valueAsNumber;
+    if(field.disabled||!teacherPageReady||!fileKey||!Number.isFinite(value)||value< -20||value>20)return;
+    const previous=guideOffsetFor(fileKey);
+    const next=normalizeGuideOffset(value);
+    if(next===normalizeGuideOffset(previous[axis]))return;
+    const offset={...previous,[axis]:next};
+    guideOffsetChoices.set(fileKey,offset);
+    store.set("paperdesk.teacher.guideOffset."+fileKey,offset);
+    updatePageGuides($("pageGuides").value,{refreshOffsetFields:false});
+  };
+  field.onchange=()=>{
+    const value=field.valueAsNumber;
+    field.value=normalizeGuideOffset(Number.isFinite(value)?value:guideOffsetFor(fileKey)[axis]);
+    field.oninput();
+  };
+}
 $("pageGuides").onchange=event=>updatePageGuides(event.currentTarget.value);
 $("boardTemplate").onchange=event=>{
   if(teacherBoardTitle)updatePageGuides(event.currentTarget.value);
@@ -987,10 +1011,6 @@ $("pdf").onchange=event=>{
   input.value="";
   void openPDF(file);
 };
-$("example").onclick=async()=>{
-  try{const res=await fetch("/example.pdf");if(!res.ok)throw new Error("Example unavailable.");await openPDF(await res.blob());}
-  catch(error){notice(error.message);}
-};
 const pdfNavigationLabels=new WeakMap();
 function updateNextPageTooltip(pdf,page,version){
   const next=$("next");
@@ -1014,7 +1034,7 @@ async function renderPage(savedView){
   teacherPageReady=false;const version=++state.render;
   $("teacherBoard").inert=true;
   updateDeckAnnotationCount();
-  for(const id of ["prev","next","reveal","downloadPDF","downloadDeck","pageGuides","pageGuideSpacing","teacherSlideTab","teacherBoardTab","centerWhiteboard"])$(id).disabled=true;
+  for(const id of ["prev","next","reveal","downloadPDF","downloadDeck","pageGuides","pageGuideSpacing","guideOffsetX","guideOffsetY","teacherSlideTab","teacherBoardTab"])$(id).disabled=true;
   try{
     const page=await state.pdf.getPage(state.page);
     if(version!==state.render)return;
@@ -1029,7 +1049,8 @@ async function renderPage(savedView){
     const crop=pdfFrame===null?defaultCrop:frameForPage(pdfFrame,height);
     const guides=normalizePageGuides(guideChoices.get(fileKey)??store.get("paperdesk.teacher.guides."+fileKey));
     const guideSpacing=guideSpacingFor(fileKey);
-    await teacherBoard.setSource({page,bytes:pdfBytes,pageNumber:state.page,annotationKey:currentTeacherKey},savedView?.marks??saved.marks??[],{...savedView,crop,guides,guideSpacing});
+    const guideOffset=guideOffsetFor(fileKey);
+    await teacherBoard.setSource({page,bytes:pdfBytes,pageNumber:state.page,annotationKey:currentTeacherKey},savedView?.marks??saved.marks??[],{...savedView,crop,guides,guideSpacing,guideOffset});
     if(version!==state.render)return;
     store.set("paperdesk.teacher.lastPage."+fileKey,state.page);
     $("sourcePage").textContent=state.pdf.numPages>1?teacherPageLabel(state.page)+" / "+state.pdf.numPages:teacherPageLabel(state.page);
@@ -1037,6 +1058,7 @@ async function renderPage(savedView){
     $("pageGuides").value=guides;
     $("pageGuides").disabled=false;
     spacingField.value=guideSpacing;spacingField.disabled=guides==="none";
+    syncGuideOffsetFields(guides,guideOffset);
     if(teacherBoardTitle)$("boardTemplate").value=guides;
     $("pageTotal").textContent="of "+state.pdf.numPages;
     if(teacherBoardTitle){
@@ -1050,7 +1072,7 @@ async function renderPage(savedView){
     updateNextPageTooltip(state.pdf,state.page,version);
     $("downloadPDF").disabled=false;
     $("downloadDeck").disabled=exportingDeck||state.pdf.numPages<2;notice("");
-    teacherPageReady=true;syncPresentRevealButton();updateDeckAnnotationCount();$("centerWhiteboard").disabled=false;if(followClean&&teacherView==="Slide")void presentAndRevealPage();
+    teacherPageReady=true;syncPresentRevealButton();updateDeckAnnotationCount();if(followClean&&teacherView==="Slide")void presentAndRevealPage();
     // With follow off, browsing remains private until Present is clicked.
   }catch(error){if(version===state.render)notice("Could not render this page.");console.error(error);}
   finally{if(version===state.render){$("teacherBoard").inert=false;$("teacherSlideTab").disabled=!!teacherBoardTitle&&!parkedSlides;$("teacherBoardTab").disabled=false;}}

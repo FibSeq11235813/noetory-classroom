@@ -5,7 +5,16 @@ export function normalizeGuideSpacing(value){
   return Number.isFinite(value)?Math.round(Math.max(.5,Math.min(20,value))*10)/10:defaultGuideSpacing;
 }
 
-export function paintPageGuides(context,pattern,height,bounds,scale,spacing){
+export function normalizeGuideOffset(value){
+  return Number.isFinite(value)?Math.round(Math.max(-20,Math.min(20,value))*10)/10:0;
+}
+
+function firstGuideLine(edge,step,offset){
+  const shift=normalizeGuideOffset(offset)*10;
+  return shift+Math.max(Math.floor(-shift/step)+1,Math.ceil((edge-shift)/step))*step;
+}
+
+export function paintPageGuides(context,pattern,height,bounds,scale,spacing,offset){
   if(pattern==="none")return;
   const step=normalizeGuideSpacing(spacing)*10;
   const left=Math.max(0,bounds.x),right=Math.min(1000,bounds.x+bounds.width);
@@ -15,11 +24,11 @@ export function paintPageGuides(context,pattern,height,bounds,scale,spacing){
   context.strokeStyle=pattern.endsWith("-strong")?"rgba(46,111,175,.58)":"rgba(68,145,208,.30)";
   context.lineWidth=Math.min(2,.9/scale);
   context.beginPath();
-  for(let y=Math.max(step,Math.ceil(top/step)*step);y<bottom;y+=step){
+  for(let y=firstGuideLine(top,step,offset?.y);y<bottom;y+=step){
     context.moveTo(left,y);context.lineTo(right,y);
   }
   if(pattern.startsWith("grid")){
-    for(let x=Math.max(step,Math.ceil(left/step)*step);x<right;x+=step){
+    for(let x=firstGuideLine(left,step,offset?.x);x<right;x+=step){
       context.moveTo(x,top);context.lineTo(x,bottom);
     }
   }

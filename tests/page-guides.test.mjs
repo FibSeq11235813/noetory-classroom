@@ -33,3 +33,15 @@ test("guide spacing defaults to 0.7 percent and rounds to tenths",()=>{
   assert.equal(normalizeGuideSpacing(0.84),0.8);
   assert.equal(normalizeGuideSpacing(0.86),0.9);
 });
+
+test("signed offsets keep grid lines aligned across tiles and shift ruled lines vertically",()=>{
+  const points=[];
+  const context={save(){},restore(){},beginPath(){},stroke(){},
+    moveTo:(x,y)=>points.push([x,y]),lineTo:(x,y)=>points.push([x,y])};
+  const offset={x:-.2,y:.3};
+  paintPageGuides(context,"grid",30,{x:5,y:7,width:14,height:15},1,1,offset);
+  assert.deepEqual(points,[[5,13],[19,13],[8,7],[8,22],[18,7],[18,22]]);
+  points.length=0;
+  paintPageGuides(context,"ruled",30,{x:5,y:7,width:14,height:15},1,1,offset);
+  assert.deepEqual(points,[[5,13],[19,13]]);
+});

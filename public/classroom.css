@@ -235,7 +235,7 @@ body.workspace-active[data-workspace=teacher]>main{top:0}
 .unified-teacher-header .lesson-heading{flex:1 1 100px;min-width:0}.unified-teacher-header .lesson-heading h1{font-size:14px;max-width:none}
 .unified-teacher-header .class-code{flex:0 0 auto;gap:8px;color:#d2e7dd;font-size:11px}.unified-teacher-header .class-code code{font-size:19px;line-height:1;background:#dff4e9;border-radius:5px;color:#145d46;padding:5px 8px;letter-spacing:2px}
 .unified-teacher-header>#copy{font-size:12px;white-space:nowrap;padding:7px 9px;background:#176858;color:#fff;border-color:#408b76;flex:0 0 auto}
-.unified-teacher-header>#classPanelToggle{background:transparent;color:#e5edf5;border-color:#647486}.unified-teacher-header>#end{white-space:nowrap;flex:0 0 auto;padding:7px 9px}
+.unified-teacher-header>#classPanelToggle{background:transparent;color:#e5edf5;border-color:#647486}.unified-teacher-header>#end{white-space:nowrap;flex:0 0 auto;margin-inline-start:auto;padding:7px 9px}
 #teacherConnectionSlot{min-width:0;flex:0 1 180px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:10px}#teacherConnectionSlot:has(#connection:empty){display:none}#teacherConnectionSlot #connection{font-size:10px}
 [data-remaining-count]{font-size:1.25em;font-variant-numeric:tabular-nums}
 .student-link-label{display:block;font-size:12px;margin:8px 0}.student-link-label input{display:block;margin-top:5px}
