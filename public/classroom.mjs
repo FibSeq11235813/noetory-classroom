@@ -1,3 +1,4 @@
+import {mountOwnerMonitor} from "./owner-monitor.mjs";
 import {mountDemoStage} from "./demo-stage.mjs?sync=823";
 import {normalizePageGuides,normalizeGuideSpacing,normalizeGuideOffset} from "./page-guides.mjs?sync=822";
 import {installToolbarPopovers} from "./toolbar-popovers.mjs";
@@ -20,10 +21,51 @@ installNumericWheel(document);
 const state={room:null,role:null,token:null,name:"",participant:null,pdf:null,page:1,render:0,
   current:null,slides:[],boardVersion:0,sessionVersion:0,workDirty:false,workRevision:0};
 
+const preferencesByKey={
+  "paperdesk.classroom.appearance":"appearance",
+  "paperdesk.teacher.defaultFrame":"defaultFrame",
+  "paperdesk.teacher.studentTools":"studentTools"
+};
+let teacherAccount=null;
+const teacherConfig=location.pathname.replace(/\/$/,"")==="/teach"
+  ?await fetch("/api/config",{cache:"no-store"}).then(response=>response.ok?response.json():null).catch(()=>null):null;
+if(teacherConfig?.teacherAccounts){
+  teacherAccount=await fetch("/api/teacher/dashboard",{cache:"no-store"})
+    .then(response=>response.ok?response.json():null).catch(()=>null);
+}
+const annotationNamespace=teacherAccount?`noetory.account.${teacherAccount.id}.`:"";
+const localKey=key=>teacherAccount&&(key.startsWith("paperdesk.teacher.")||
+  key==="paperdesk.classroom.teacher"||key==="paperdesk.graph.teacher"||key==="paperdesk.classroom.appearance")
+  ?`noetory.account.${teacherAccount.id}.${key}`:key;
+function readLocal(key,fallback=null){
+  try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}
+}
+let preferenceWrites=Promise.resolve();
+function writeTeacherPreference(name,value){
+  teacherAccount.preferences[name]=value;
+  preferenceWrites=preferenceWrites.then(()=>api("/api/teacher/preferences",{method:"PATCH",body:{name,value}}))
+    .catch(()=>notice("Your preference could not sync to your account."));
+  return preferenceWrites;
+}
 const store={
-  get(key,fallback=null){try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}},
-  set(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true;}catch{return false;}},
-  remove(key){try{localStorage.removeItem(key);}catch{/* The browser may block local storage. */}}
+  get(key,fallback=null){
+    const preference=preferencesByKey[key];
+    if(teacherAccount&&preference&&Object.hasOwn(teacherAccount.preferences,preference))return teacherAccount.preferences[preference]??fallback;
+    return readLocal(localKey(key),fallback);
+  },
+  set(key,value){
+    const preference=preferencesByKey[key];
+    if(teacherAccount&&preference){
+      void writeTeacherPreference(preference,value);
+      return true;
+    }
+    try{localStorage.setItem(localKey(key),JSON.stringify(value));return true;}catch{return false;}
+  },
+  remove(key){
+    const preference=preferencesByKey[key];
+    if(teacherAccount&&preference)void writeTeacherPreference(preference,null);
+    try{localStorage.removeItem(localKey(key));}catch{/* Browser storage may be unavailable. */}
+  }
 };
 
 const teacherGraph=createGraph($("teacherGraph"),{downloadTitle:()=>downloadNamePart($("teacherTitle").textContent),onChange:value=>{store.set("paperdesk.graph.teacher",value);if(presentedKey==="graph")scheduleGraphPresentation();},onPreview:()=>{if(presentedKey==="graph"&&followClean)scheduleGraphPresentation();}});
@@ -244,6 +286,7 @@ const studentTimer=createClassTimer(studentTimerRoot);
 timerToggle.onclick=()=>void teacherTimer.toggle();
 api("/api/config").then(config=>{
   $("teacherPasswordWrap").hidden=!config.teacherPasswordRequired;
+  $("joinMonitoringNotice").hidden=!config.teacherAccounts;
   $("teacherSignIn").hidden=!config.signInRequired;
   $("create").querySelector("button").hidden=!!config.signInRequired;
 }).catch(()=>{});
@@ -255,7 +298,7 @@ const entryPath=location.pathname.replace(/\/$/,"")||"/";
 const studentEntry=entryPath==="/join" || !!queryCode;
 const teacherEntry=entryPath==="/teach" && !studentEntry;
 if(studentEntry && entryPath!=="/join")history.replaceState(null,"",joinAddress(queryCode));
-$("create").hidden=!teacherEntry;
+$("create").hidden=!teacherEntry||(teacherConfig?.teacherAccounts&&!teacherAccount);
 $("join").hidden=!studentEntry;
 $("entryChoices").hidden=studentEntry||teacherEntry;
 $("entryHeading").textContent=studentEntry?"Join your class":teacherEntry?"Teacher workspace":"Noetory Classroom";
@@ -281,7 +324,7 @@ for(const control of appearanceControls)control.onchange=()=>{
   store.set(appearanceKey,control.value);
 };
 document.title=(studentEntry?"Join a class":teacherEntry?"Teacher access":"Classroom")+" · Noetory Classroom";
-$("resume").hidden=!teacherEntry || !store.get(teacherKey);
+$("resume").hidden=!teacherEntry||!!teacherConfig?.teacherAccounts||!store.get(teacherKey);
 $("entrySwitch").hidden=!(studentEntry||teacherEntry);
 $("entrySwitch").href=studentEntry?"/teach":"/join";
 $("entrySwitch").textContent=studentEntry?"Teaching a class? Teacher access":"Looking for your class? Student join";
@@ -289,13 +332,13 @@ $("create").onsubmit=async event=>{
   event.preventDefault();
   const submit=event.submitter;submit.disabled=true;
   try {
-    const saved=store.get(teacherKey);
+    const saved=teacherAccount?null:store.get(teacherKey);
     if(saved?.code&&saved.token){
       try{const current=await api("/api/rooms/"+saved.code,{token:saved.token});if(current.teacher){await teach(saved);notice("Resumed your existing class. End it before starting another.");return;}notice("Saved class cannot be authenticated. Resume in the original teacher browser or contact the administrator.");return;}
       catch(error){if(error.status===410){store.remove(teacherKey);}else if(error.status===404){if(!confirm("Your saved class is unavailable. Starting a new class will replace its saved join code on this browser. Start a new class?"))return;}else throw error;}
     }
     const room=await api("/api/rooms",{method:"POST",body:{title:$("title").value,password:$("teacherPassword").value}});
-    store.set(teacherKey,room);
+    if(!teacherAccount)store.set(teacherKey,room);
     await teach(room);
     const savedTools=store.get(teacherToolDefaultsKey);
     if(savedTools&&typeof savedTools==="object"){
@@ -312,6 +355,53 @@ $("resume").onclick=async()=>{
   try {await teach(room);}
   catch(error){notice(error.message);if(error.status===410){store.remove(teacherKey);$("resume").hidden=true;}}
 };
+if(teacherEntry&&teacherConfig?.teacherAccounts){
+  $("teacherAccountPanel").hidden=false;
+  $("teacherAccountLogin").hidden=!!teacherAccount;
+  $("teacherAccountDashboard").hidden=!teacherAccount;
+  $("entryHeading").textContent=teacherAccount?(teacherAccount.owner?"My Classroom":"Teacher Dashboard"):"Teacher sign-in";
+  $("teacherAccountLogin").onsubmit=async event=>{
+    event.preventDefault();
+    const form=event.currentTarget,{email,password}=Object.fromEntries(new FormData(form));
+    event.submitter.disabled=true;
+    try{await api("/api/teacher/login",{method:"POST",body:{email,password}});location.reload();}
+    catch(error){notice(error.message);event.submitter.disabled=false;}
+  };
+  if(teacherAccount){
+    $("teacherNoClasses").hidden=teacherAccount.classes.length>0;
+    for(const room of teacherAccount.classes){
+      const entry=document.createElement("li");
+      const resume=button(`Resume ${room.title} · ${room.code}`,async()=>{
+        try{await teach(room);}catch(error){notice(error.message);}
+      });
+      entry.append(resume);$("teacherOwnedClasses").append(entry);
+    }
+    $("teacherLogout").onclick=async()=>{
+      try{await preferenceWrites;await api("/api/teacher/logout",{method:"POST",body:{}});location.reload();}
+      catch(error){notice(error.message);}
+    };
+    const legacy=readLocal(teacherKey);
+    $("claimLegacyClass").hidden=!legacy?.token||!legacy?.code;
+    $("claimLegacyClass").onclick=async()=>{
+      try{
+        await api("/api/teacher/claim",{method:"POST",token:legacy.token,body:{code:legacy.code}});
+        try{localStorage.removeItem(teacherKey);}catch{}
+        location.reload();
+      }catch(error){notice(error.message);}
+    };
+    const importable=Object.entries(preferencesByKey).flatMap(([key,name])=>{
+      const value=readLocal(key);
+      return value===null?[]:[[name,value]];
+    });
+    $("importTeacherPreferences").hidden=!teacherAccount.owner||!importable.length;
+    $("importTeacherPreferences").onclick=async()=>{
+      try{
+        for(const [name,value] of importable)await api("/api/teacher/preferences",{method:"PATCH",body:{name,value}});
+        location.reload();
+      }catch(error){notice(error.message);}
+    };
+  }
+}
 const lessonChecklist=$("lessonChecklist");
 const lessonChecklistTasks=$("lessonChecklistTasks");
 const lessonChecklistBoxes=[...lessonChecklistTasks.querySelectorAll('input[type="checkbox"]')];
@@ -394,6 +484,7 @@ $("copyClassCode").onclick=async()=>{
     notice("Select and copy the class code, or read it aloud.");
   }
 };
+$("teacherDashboardLink").hidden=!teacherAccount;
 $("end").onclick=async()=>{
   if(!confirm("End this class and delete its revealed slides and shared submissions from the server?")) return;
   $("end").disabled=true;
@@ -413,7 +504,7 @@ const readTeacherAnnotations=key=>teacherPageAnnotations.get(key)??store.get(key
 function clearTeacherAnnotations(documentKey){
   const prefix=`paperdesk.teacher.${documentKey}.`;
   for(const key of teacherPageAnnotations.keys())if(key.startsWith(prefix))teacherPageAnnotations.delete(key);
-  clearPDFAnnotations(documentKey);
+  try{clearPDFAnnotations(documentKey,localStorage,annotationNamespace);}catch{}
 }
 const guideSpacingChoices=new Map();
 const guideSpacingFor=key=>normalizeGuideSpacing(guideSpacingChoices.get(key)??store.get("paperdesk.teacher.guideSpacing."+key));
@@ -847,7 +938,7 @@ function paintRecentTeacherPDFs(){
   if(!$("teacherRecentPDFs").open)return;
   $("teacherRecentPDFsEmpty").hidden=recentTeacherPDFs.length>0;
   list($("teacherRecentPDFList"),recentTeacherPDFs,entry=>{
-    const count=savedPageCount(entry.key);
+    const count=savedPageCount(entry.key,localStorage,annotationNamespace);
     return count?`${entry.name} · ${count} annotated page${count===1?"":"s"}`:`${entry.name} · No local annotations`;
   });
 }
@@ -921,7 +1012,7 @@ async function openPDF(file) {
     if(version!==state.render){await pdf.destroy();return;}
     const savedPage=store.get("paperdesk.teacher.lastPage."+key);
     let page=Number.isInteger(savedPage)&&savedPage>=1&&savedPage<=pdf.numPages?savedPage:1;
-    const count=savedPageCount(key);
+    const count=savedPageCount(key,localStorage,annotationNamespace);
     if(count){
       const choice=await choosePDFMemory(count);
       if(version!==state.render){await pdf.destroy();return;}
@@ -1389,10 +1480,11 @@ function liveStatus(student){
   return {key:"connected",label:"Connected"};
 }
 function liveSlideLabel(slides,id){return slides.find(slide=>slide.id===id)?.label||"No slide open";}
-function getLiveSlideImage(id){
-  if(!id)return Promise.resolve(null);if(liveSlideCache.has(id))return liveSlideCache.get(id);
-  const promise=new Promise(resolve=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>resolve(null);image.src=slideURL(id);});
-  liveSlideCache.set(id,promise);return promise;
+function getLiveSlideImage(id,room=state.room){
+  const key=`${room}:${id}`;
+  if(!id)return Promise.resolve(null);if(liveSlideCache.has(key))return liveSlideCache.get(key);
+  const promise=new Promise(resolve=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>resolve(null);image.src=`/api/rooms/${room}/slides/${id}`;});
+  liveSlideCache.set(key,promise);return promise;
 }
 function getLiveGraphImage(src){
   if(!src)return Promise.resolve(null);if(liveGraphCache.has(src))return liveGraphCache.get(src);
@@ -1403,7 +1495,7 @@ function drawEmptyLiveCanvas(canvas,text="Waiting for student work"){
   canvas.width=300;canvas.height=170;const context=canvas.getContext("2d");context.fillStyle="#f7fafc";context.fillRect(0,0,canvas.width,canvas.height);
   context.fillStyle="#6b7f93";context.font="600 13px system-ui";context.textAlign="center";context.fillText(text,canvas.width/2,canvas.height/2);context.textAlign="start";
 }
-async function renderLiveBoard(canvas,board,targetWidth=300){
+async function renderLiveBoard(canvas,board,targetWidth=300,room=state.room){
   if(!board){drawEmptyLiveCanvas(canvas);return;}
   if(board.view==="graph"){
     const image=await getLiveGraphImage(board.graphImage);if(!image){drawEmptyLiveCanvas(canvas,"Graph preview unavailable");return;}
@@ -1413,7 +1505,7 @@ async function renderLiveBoard(canvas,board,targetWidth=300){
   if(!board.sourceHeight||!board.logicalHeight||!board.slide){drawEmptyLiveCanvas(canvas);return;}
   const width=Math.max(180,targetWidth),visibleHeight=board.scratch?board.logicalHeight:board.sourceHeight,height=Math.max(110,Math.round(width*visibleHeight/1000));
   canvas.width=width;canvas.height=height;const context=canvas.getContext("2d");context.fillStyle="#fff";context.fillRect(0,0,width,height);
-  const image=await getLiveSlideImage(board.slide),sourcePixels=width*board.sourceHeight/1000;if(image)context.drawImage(image,0,0,width,sourcePixels);
+  const image=await getLiveSlideImage(board.slide,room),sourcePixels=width*board.sourceHeight/1000;if(image)context.drawImage(image,0,0,width,sourcePixels);
   if(board.scratch&&sourcePixels<height){context.fillStyle="#dff1ec";context.fillRect(0,sourcePixels,width,Math.min(5,height-sourcePixels));}
   const marks=Array.isArray(board.marks)?board.marks:[];try{await loadMarkImages(marks);}catch{}
   const scale=width/1000;context.save();context.setTransform(scale,0,0,scale,0,0);for(const mark of marks){try{paintMark(context,mark);}catch{}}context.restore();
@@ -1517,6 +1609,29 @@ $("liveViewer").addEventListener("cancel",event=>{
 });
 $("liveViewer").onclose=()=>{liveViewport.close();resetLiveSnip();$("liveViewer").removeAttribute("data-student-id");};
 
+if(teacherAccount?.owner)mountOwnerMonitor({api,renderStudentBoard:renderLiveBoard});
+let teacherPreviewPending=false,lastTeacherPreview=0;
+async function publishTeacherPreview(){
+  if(!teacherAccount||state.role!=="teacher"||teacherPreviewPending||Date.now()-lastTeacherPreview<8000)return;
+  const {room,sessionVersion}=state;
+  lastTeacherPreview=Date.now();teacherPreviewPending=true;
+  try{
+    let source=null;
+    if(teacherView==="Graph")source=teacherGraph.snapshot();
+    else if(teacherPageReady)source=await teacherBoard.snapshot();
+    if(state.sessionVersion!==sessionVersion||state.room!==room)return;
+    let image=null;
+    if(source){
+      const canvas=document.createElement("canvas");
+      const scale=Math.min(1,900/Math.max(source.width,source.height));
+      canvas.width=Math.max(1,Math.round(source.width*scale));canvas.height=Math.max(1,Math.round(source.height*scale));
+      canvas.getContext("2d").drawImage(source,0,0,canvas.width,canvas.height);
+      image=canvas.toDataURL("image/jpeg",.75);
+    }
+    await api("/api/teacher/heartbeat",{method:"POST",body:{code:room,image}});
+  }catch{/* The next refresh can retry. */}
+  finally{teacherPreviewPending=false;}
+}
 let refreshing=false;
 async function refresh(){
   if(!state.room || refreshing)return;
@@ -1526,7 +1641,7 @@ async function refresh(){
     const data=await api(roomPath(),{token:state.token});
     if(version!==state.sessionVersion)return;
     (state.role==="student"?studentTimer:teacherTimer).sync(data.timer,data._serverNow);
-    if(state.role==="teacher")syncCleanTimer(data.timer,data._serverNow);
+    if(state.role==="teacher"){syncCleanTimer(data.timer,data._serverNow);void publishTeacherPreview();}
     applyClassTools(data.tools);
     if(state.role==="student"){
       await updateStudent(data.slides);

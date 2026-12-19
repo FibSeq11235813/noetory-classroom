@@ -1,16 +1,35 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
-<title>Noetory Classroom</title><link rel="stylesheet" href="/classroom.css?sync=822"><link rel="stylesheet" href="/instrument.css?sync=824"><script src="/vendor/pdf-lib.min.js"></script><script type="module" src="/classroom.mjs?sync=823"></script></head>
+<title>Noetory Classroom</title><link rel="stylesheet" href="/classroom.css?sync=825"><link rel="stylesheet" href="/instrument.css?sync=824"><script src="/vendor/pdf-lib.min.js"></script><script type="module" src="/classroom.mjs?sync=825"></script></head>
 <body>
 <header><a class="brand" href="/">Noetory<span> Classroom</span></a><span id="connection" role="status"></span></header>
 <main>
 <section id="landing">
   <p class="eyebrow">A thought laboratory for live lessons</p><h1 id="entryHeading">Noetory Classroom</h1>
   <nav id="entryChoices" class="entry-choices" aria-label="Choose your workspace" hidden><a class="entry-link primary" href="/join">Join a class</a><a class="entry-link" href="/teach">Teacher access</a></nav>
+  <section id="teacherAccountPanel" class="panel" hidden>
+    <form id="teacherAccountLogin" hidden>
+      <h2>Teacher sign-in</h2>
+      <label>Email <input name="email" type="email" autocomplete="username" required></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="primary">Sign in</button>
+    </form>
+    <div id="teacherAccountDashboard" hidden>
+      <div class="heading compact"><h2>Active classes</h2><button id="teacherLogout" type="button">Sign out</button></div>
+      <p class="muted">During class, the workspace owner can view the teacher and student whiteboards.</p><ul id="teacherOwnedClasses"></ul><p id="teacherNoClasses" hidden>Start a class when you’re ready to teach.</p>
+      <button id="claimLegacyClass" type="button" hidden>Claim this browser’s existing class</button>
+      <button id="importTeacherPreferences" type="button" hidden>Import this browser’s teaching preferences</button>
+    </div>
+  </section>
+  <section id="ownerLiveClassrooms" class="panel" hidden><h2>Live classrooms</h2><div id="ownerTeacherList"></div><p id="ownerMonitorStatus" role="status"></p></section>
+  <dialog id="ownerViewer"><div class="submission-heading"><h2 id="ownerViewerTitle">Classroom monitor</h2><form method="dialog"><button>Close</button></form></div>
+    <div class="owner-monitor-body"><label>Whiteboard <select id="ownerBoardSelect"></select></label>
+      <p id="ownerViewerStatus" role="status"></p><img id="ownerTeacherBoard" alt="Teacher live whiteboard" hidden><canvas id="ownerStudentBoard" aria-label="Student live whiteboard" hidden></canvas></div>
+  </dialog>
   <div class="entrances">
     <form id="create" hidden><h2>Teach a class</h2><p>Open your PDF and reveal one page at a time.</p><label id="teacherPasswordWrap" hidden>Teacher password <input id="teacherPassword" type="password" autocomplete="current-password"></label><label>Lesson name <input id="title" maxlength="90" placeholder="Geometry practice"></label><button class="primary">Start a class</button><button id="openRehearsal" type="button" aria-haspopup="dialog">Rehearse a PDF page</button><a id="teacherSignIn" hidden href="/signin-with-chatgpt?return_to=/teach" target="_top">Sign in to teach</a></form>
-    <form id="join" hidden><h2>Welcome to your workspace</h2><p id="joinInstructions">Enter your name and your teacher’s join code to get started.</p><label>Your name <input id="name" maxlength="50" required autocomplete="nickname" placeholder="Your name here"></label><label id="joinCodeWrap">Join code <input id="code" maxlength="12" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="4-character join code"></label><button class="primary">Join class</button></form>
+    <form id="join" hidden><h2>Welcome to your workspace</h2><p id="joinInstructions">Enter your name and your teacher’s join code to get started.</p><p id="joinMonitoringNotice" hidden>The teacher and workspace owner can view your whiteboard during class.</p><label>Your name <input id="name" maxlength="50" required autocomplete="nickname" placeholder="Your name here"></label><label id="joinCodeWrap">Join code <input id="code" maxlength="12" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="4-character join code"></label><button class="primary">Join class</button></form>
   </div>
   <button id="resume" hidden>Resume teaching</button>
   <a id="entrySwitch" class="entry-switch" hidden></a>
@@ -25,7 +44,7 @@
     <button id="classPanelToggle" aria-expanded="false" aria-controls="classPanel">Live students</button><button id="toolPanelToggle" aria-expanded="false" aria-controls="toolPanel">Student tools</button><button id="sharedPanelToggle" aria-expanded="false" aria-controls="sharedPanel">Shared work</button><button id="pickerToggle">Participation picker</button><button id="focusWorkspace" title="Maximize workspace" aria-pressed="false">Maximize workspace</button><details class="teacher-class-options classroom-options"><summary>Class options <span class="selected-classroom-appearance"></span></summary>
       <div data-classroom-options><form id="boardTemplateForm"><label>Board name <input id="boardName" type="text" maxlength="60" placeholder="Auxiliary board"></label><label>Board guides <select id="boardTemplate"><option value="none">None</option><option value="grid">Grid</option><option value="ruled">Ruled</option><option value="grid-strong">Grid (strong)</option><option value="ruled-strong">Ruled (strong)</option></select></label><label>Pages <select id="boardTemplatePages"><option>1</option><option>3</option><option>5</option></select></label><button id="openBlankBoard" type="submit">Open board</button></form><button id="copyLessonDetails" type="button">Copy lesson title and code</button><input id="lessonDetailsFallback" aria-label="Lesson title and join code" type="text" readonly hidden><button id="openLessonChecklist" type="button" aria-haspopup="dialog">Lesson checklist</button></div>
     </details>
-    <button id="end">End class</button>
+    <a id="teacherDashboardLink" class="entry-link" href="/teach" hidden>Dashboard</a><button id="end">End class</button>
   </div>
   <div class="teacher-layout">
     <section class="panel preview">

@@ -1,3 +1,4 @@
+import {createTeacherAccounts} from "./teacher-accounts.mjs";
 import {validCoordinatePlane} from "./public/coordinate-plane.mjs";
 import {studentToolPolicy,normalizeToolPolicy} from "./public/tool-policy.mjs";
 import {defaultClassTimer,updateClassTimer} from "./public/class-timer-state.mjs";
@@ -53,11 +54,13 @@ if(!db.prepare("PRAGMA table_info(rooms)").all().some(column=>column.name==="tim
 if(!db.prepare("PRAGMA table_info(rooms)").all().some(column=>column.name==="tools"))db.exec("ALTER TABLE rooms ADD COLUMN tools TEXT");
 for(const [column,type] of [['participant_id','TEXT'],['rating','TEXT'],['comment','TEXT'],['feedback_time','INTEGER'],['original_share_time','INTEGER']])if(!db.prepare('PRAGMA table_info(submissions)').all().some(c=>c.name===column))db.exec(`ALTER TABLE submissions ADD COLUMN ${column} ${type}`);
 if(!db.prepare('PRAGMA table_info(students)').all().some(c=>c.name==='activity_kind'))db.exec("ALTER TABLE students ADD COLUMN activity_kind TEXT NOT NULL DEFAULT 'joined'");
+if(!db.prepare("PRAGMA table_info(rooms)").all().some(column=>column.name==="teacher_id"))db.exec("ALTER TABLE rooms ADD COLUMN teacher_id TEXT");
+const teacherAccounts=createTeacherAccounts(db);
 const shareCooldownMs=5000;
 db.exec("CREATE INDEX IF NOT EXISTS submission_student_slide_idx ON submissions(room,participant_id,slide,id DESC)");
 const query=Object.fromEntries(Object.entries({
   room:"SELECT * FROM rooms WHERE code=?",
-  create:"INSERT INTO rooms(code,title,teacher_hash) VALUES(?,?,?)",
+  create:"INSERT INTO rooms(code,title,teacher_hash,teacher_id) VALUES(?,?,?,?)",
   remove:"DELETE FROM rooms WHERE code=?",
   slides:"SELECT id,label,graph,source_key AS sourceKey,CASE WHEN pdf IS NOT NULL THEN 1 ELSE 0 END AS native FROM slides WHERE room=? ORDER BY id",
   addSlide:"INSERT INTO slides(room,label,image,graph,pdf,source_key) VALUES(?,?,?,?,?,?)",
@@ -86,7 +89,11 @@ const hash=token=>createHash("sha256").update(token).digest("hex");
 function bearer(req) {
   return req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1]||null;
 }
-function authorized(req,room) {
+function authorized(req,room){
+  if(room.teacher_id)return teacherAccounts.current(req)?.id===room.teacher_id;
+  return !teacherAccounts.configured&&legacyAuthorized(req,room);
+}
+function legacyAuthorized(req,room) {
   const token=bearer(req);
   return !!token && timingSafeEqual(Buffer.from(hash(token)),Buffer.from(room.teacher_hash));
 }
@@ -166,12 +173,15 @@ function studentBoardJson(value) {
 }
 async function api(req,res,path) {
   const method=req.method;
-  if(path==="/api/config" && method==="GET")return send(res,200,{teacherPasswordRequired:!!process.env.TEACHER_PASSWORD});
+  if(await teacherAccounts.handle(req,res,path,{send,fail,json,jpeg,legacyAuthorized}))return;
+  if(path==="/api/config" && method==="GET")return send(res,200,{teacherAccounts:teacherAccounts.configured,teacherPasswordRequired:!teacherAccounts.configured&&!!process.env.TEACHER_PASSWORD});
   if(path==="/api/health" && method==="GET")return send(res,200,{ok:true});
   if(path==="/api/rooms" && method==="POST") {
     const body=await json(req);
     if (!body || typeof body!=="object") fail(400,"Invalid request.");
-    if(process.env.TEACHER_PASSWORD && hash(body.password||"")!==hash(process.env.TEACHER_PASSWORD))fail(403,"Enter the teacher password.");
+    const account=teacherAccounts.current(req);
+    if(teacherAccounts.configured&&!account)fail(401,"Sign in to start a class.");
+    if(!teacherAccounts.configured&&process.env.TEACHER_PASSWORD && hash(body.password||"")!==hash(process.env.TEACHER_PASSWORD))fail(403,"Enter the teacher password.");
     const title=label(body.title,90,"Untitled lesson");
     const alphabet="abcdefghjkmnpqrstuvwxyz23456789";
     let code;
@@ -181,8 +191,8 @@ async function api(req,res,path) {
     }
     if(!code)fail(503,"Could not allocate a class code. Please try again.");
     const token=randomBytes(32).toString("base64url");
-    query.create.run(code,title,hash(token));
-    return send(res,201,{code,title,token});
+    query.create.run(code,title,hash(token),account?.id??null);
+    return send(res,201,account?{code,title}:{code,title,token});
   }
 
   const studentMatch=/^\/api\/rooms\/([a-z0-9]{4}|[a-f0-9]{12})\/students(?:\/([a-f0-9]{24})(?:\/(heartbeat|work|feedback))?)?$/i.exec(path);
@@ -207,12 +217,12 @@ async function api(req,res,path) {
     if(studentId && !student) fail(404,"Student session was not found.");
 
     if(method==="GET" && !studentId) {
-      if(!teacher) fail(403,"Teacher access is required.");
+      if(!teacher&&!teacherAccounts.canMonitor(req,room)) fail(403,"Teacher access is required.");
       return send(res,200,{students:query.students.all(code),serverTime:Date.now()});
     }
 
     if(method==="GET" && studentId && action==="work") {
-      if(!teacher) fail(403,"Teacher access is required.");
+      if(!teacher&&!teacherAccounts.canMonitor(req,room)) fail(403,"Teacher access is required.");
       const row=query.studentWork.get(code,studentId);
       let board=null;
       try { board=row.board_json&&row.board_json!=="{}"?JSON.parse(row.board_json):null; } catch {}
@@ -277,6 +287,7 @@ async function api(req,res,path) {
     if(!teacher) fail(403,"Teacher access is required.");
     db.exec("BEGIN IMMEDIATE");
     try{db.prepare("INSERT INTO ended_rooms(code,ended_at) VALUES(?,?)").run(code,Date.now());query.remove.run(code);db.exec("COMMIT");}catch(error){db.exec("ROLLBACK");throw error;}
+    teacherAccounts.forgetRoom(code);
     return send(res,200,{ended:true});
   }
   if(section==="slides" && method==="POST" && !id) {
