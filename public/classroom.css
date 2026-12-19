@@ -750,7 +750,19 @@ body.presenting #fullscreen{z-index:101}
 #teacherAccountLogin{display:grid;gap:.75rem;justify-items:start}
 #teacherAccountLogin label{display:grid;gap:.25rem;width:100%}
 #teacherOwnedClasses{list-style:none;padding:0;display:grid;gap:.4rem}
-#teacherDashboardLink{font-size:12px;padding:4px 8px;white-space:nowrap}
+#teacherDashboardLink{
+  flex:0 0 auto;
+  padding:5px 8px;
+  border:1px solid #b5c6d3;
+  border-radius:4px;
+  background:#fff;
+  color:#202934;
+  font-size:12px;
+  font-weight:650;
+  text-decoration:none;
+  white-space:nowrap;
+}
+#teacherDashboardLink:hover{background:#eaf0f6}
 #ownerLiveClassrooms{margin-top:1rem;max-width:46rem}
 #ownerTeacherList li{margin-block:.4rem}
 #ownerViewer{width:min(95vw,1000px);max-height:95vh;padding:0}

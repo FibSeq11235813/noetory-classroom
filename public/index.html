@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
-<title>Noetory Classroom</title><link rel="stylesheet" href="/classroom.css?sync=825"><link rel="stylesheet" href="/instrument.css?sync=824"><script src="/vendor/pdf-lib.min.js"></script><script type="module" src="/classroom.mjs?sync=826"></script></head>
+<title>Noetory Classroom</title><link rel="stylesheet" href="/classroom.css?sync=827"><link rel="stylesheet" href="/instrument.css?sync=824"><script src="/vendor/pdf-lib.min.js"></script><script type="module" src="/classroom.mjs?sync=826"></script></head>
 <body>
 <header><a class="brand" href="/">Noetory<span> Classroom</span></a><span id="connection" role="status"></span></header>
 <main>
@@ -44,7 +44,7 @@
     <button id="classPanelToggle" aria-expanded="false" aria-controls="classPanel">Live students</button><button id="toolPanelToggle" aria-expanded="false" aria-controls="toolPanel">Student tools</button><button id="sharedPanelToggle" aria-expanded="false" aria-controls="sharedPanel">Shared work</button><button id="pickerToggle">Participation picker</button><button id="focusWorkspace" title="Maximize workspace" aria-pressed="false">Maximize workspace</button><details class="teacher-class-options classroom-options"><summary>Class options <span class="selected-classroom-appearance"></span></summary>
       <div data-classroom-options><form id="boardTemplateForm"><label>Board name <input id="boardName" type="text" maxlength="60" placeholder="Auxiliary board"></label><label>Board guides <select id="boardTemplate"><option value="none">None</option><option value="grid">Grid</option><option value="ruled">Ruled</option><option value="grid-strong">Grid (strong)</option><option value="ruled-strong">Ruled (strong)</option></select></label><label>Pages <select id="boardTemplatePages"><option>1</option><option>3</option><option>5</option></select></label><button id="openBlankBoard" type="submit">Open board</button></form><button id="copyLessonDetails" type="button">Copy lesson title and code</button><input id="lessonDetailsFallback" aria-label="Lesson title and join code" type="text" readonly hidden><button id="openLessonChecklist" type="button" aria-haspopup="dialog">Lesson checklist</button></div>
     </details>
-    <a id="teacherDashboardLink" class="entry-link" href="/teach" hidden>Dashboard</a><button id="end">End class</button>
+    <a id="teacherDashboardLink" href="/teach" hidden>Teaching dashboard</a><button id="end">End class</button>
   </div>
   <div class="teacher-layout">
     <section class="panel preview">
