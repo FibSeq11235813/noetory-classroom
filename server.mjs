@@ -21,6 +21,14 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS rooms (
     code TEXT PRIMARY KEY, title TEXT NOT NULL, teacher_hash TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS room_decks (
+    room TEXT PRIMARY KEY REFERENCES rooms(code) ON DELETE CASCADE,
+    digest TEXT NOT NULL, filename TEXT NOT NULL, page INTEGER NOT NULL DEFAULT 1, pdf BLOB NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS room_deck_ink (
+    room TEXT NOT NULL REFERENCES room_decks(room) ON DELETE CASCADE,
+    page INTEGER NOT NULL, marks TEXT NOT NULL, PRIMARY KEY(room,page)
+  );
   CREATE TABLE IF NOT EXISTS ended_rooms (code TEXT PRIMARY KEY, ended_at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS slides (
     id INTEGER PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms(code) ON DELETE CASCADE,
@@ -106,17 +114,21 @@ function send(res,status,body,type="application/json; charset=utf-8") {
   res.writeHead(status,{"Content-Type":type,"Cache-Control":"no-store"});
   res.end(type.startsWith("application/json")?JSON.stringify(body):body);
 }
-async function json(req,max=4096) {
-  if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"]||"")) fail(415,"Expected JSON.");
-  if (Number(req.headers["content-length"])>max) fail(413,"This image is too large.");
+async function requestBytes(req,max) {
+  if (Number(req.headers["content-length"])>max) fail(413,"Request body is too large.");
   const chunks=[];
   let size=0;
   for await (const chunk of req.iterator({destroyOnReturn:false})) {
     size+=chunk.length;
-    if(size>max) fail(413,"This image is too large.");
+    if(size>max) fail(413,"Request body is too large.");
     chunks.push(chunk);
   }
-  try { return JSON.parse(Buffer.concat(chunks).toString("utf8")); }
+  return Buffer.concat(chunks);
+}
+async function json(req,max=4096) {
+  if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"]||"")) fail(415,"Expected JSON.");
+  const bytes=await requestBytes(req,max);
+  try { return JSON.parse(bytes.toString("utf8")); }
   catch { fail(400,"Invalid request."); }
 }
 function label(value,max,fallback) {
@@ -174,7 +186,7 @@ function studentBoardJson(value) {
 async function api(req,res,path) {
   const method=req.method;
   if(await teacherAccounts.handle(req,res,path,{send,fail,json,jpeg,legacyAuthorized}))return;
-  if(path==="/api/config" && method==="GET")return send(res,200,{teacherAccounts:teacherAccounts.configured,teacherPasswordRequired:!teacherAccounts.configured&&!!process.env.TEACHER_PASSWORD});
+  if(path==="/api/config" && method==="GET")return send(res,200,{activeClassPDF:true,teacherAccounts:teacherAccounts.configured,teacherPasswordRequired:!teacherAccounts.configured&&!!process.env.TEACHER_PASSWORD});
   if(path==="/api/health" && method==="GET")return send(res,200,{ok:true});
   if(path==="/api/rooms" && method==="POST") {
     const body=await json(req);
@@ -193,6 +205,58 @@ async function api(req,res,path) {
     const token=randomBytes(32).toString("base64url");
     query.create.run(code,title,hash(token),account?.id??null);
     return send(res,201,account?{code,title}:{code,title,token});
+  }
+
+  const deckMatch=/^\/api\/rooms\/([a-z0-9]{4}|[a-f0-9]{12})\/deck(?:\/(pdf|ink))?$/.exec(path);
+  if(deckMatch){
+    const [,code,part]=deckMatch;
+    if(!authorized(req,requireRoom(code)))fail(403,"Teacher access is required.");
+    const deck=db.prepare("SELECT digest,filename,page FROM room_decks WHERE room=?");
+    if(method==="GET"&&!part){
+      const current=deck.get(code);
+      if(!current)return send(res,200,{deck:null});
+      const ink=db.prepare("SELECT page,marks FROM room_deck_ink WHERE room=?").all(code);
+      return send(res,200,{deck:current,ink:Object.fromEntries(ink.map(row=>[row.page,JSON.parse(row.marks)]))});
+    }
+    if(method==="GET"&&part==="pdf"){
+      const row=db.prepare("SELECT pdf FROM room_decks WHERE room=? AND digest=?").get(code,new URL(req.url,"http://localhost").searchParams.get("digest"));
+      if(!row)fail(404,"Saved PDF is unavailable.");
+      return send(res,200,row.pdf,"application/pdf");
+    }
+    if(method==="PUT"&&part==="pdf"){
+      if(req.headers["content-type"]!=="application/pdf")fail(415,"Expected a PDF.");
+      const pdf=await requestBytes(req,80_000_000);
+      if(pdf.subarray(0,5).toString()!=="%PDF-")fail(400,"Expected a PDF.");
+      const digest=hash(pdf);
+      const filename=label(new URL(req.url,"http://localhost").searchParams.get("filename"),160,"Class PDF");
+      if(!authorized(req,requireRoom(code)))fail(403,"Teacher access is required.");
+      db.exec("BEGIN IMMEDIATE");
+      try{
+        if(deck.get(code)?.digest!==digest){
+          db.prepare("DELETE FROM room_decks WHERE room=?").run(code);
+          db.prepare("INSERT INTO room_decks (room,digest,filename,pdf) VALUES (?,?,?,?)").run(code,digest,filename,pdf);
+        }
+        db.exec("COMMIT");
+      }catch(error){db.exec("ROLLBACK");throw error;}
+      return send(res,200,{digest});
+    }
+    if(method==="DELETE"&&part==="ink"){
+      const body=await json(req);
+      if(!body?.digest||deck.get(code)?.digest!==body.digest)fail(409,"This class has a different saved PDF.");
+      db.prepare("DELETE FROM room_deck_ink WHERE room=?").run(code);
+      return send(res,200,{saved:true});
+    }
+    if(method==="PATCH"&&(!part||part==="ink")){
+      const body=await json(req,5_000_000);
+      if(!body||!Number.isSafeInteger(body.page)||body.page<1||body.page>99_999_999)fail(400,"Invalid PDF page.");
+      if(part&&!Array.isArray(body.marks))fail(400,"Invalid PDF annotations.");
+      if(deck.get(code)?.digest!==body.digest||typeof body.digest!=="string")fail(409,"This class has a different saved PDF.");
+      if(part){
+        db.prepare("INSERT INTO room_deck_ink VALUES(?,?,?) ON CONFLICT(room,page) DO UPDATE SET marks=excluded.marks").run(code,body.page,JSON.stringify(body.marks));
+      }else db.prepare("UPDATE room_decks SET page=? WHERE room=?").run(body.page,code);
+      return send(res,200,{saved:true});
+    }
+    fail(405,"Unsupported saved PDF request.");
   }
 
   const studentMatch=/^\/api\/rooms\/([a-z0-9]{4}|[a-f0-9]{12})\/students(?:\/([a-f0-9]{24})(?:\/(heartbeat|work|feedback))?)?$/i.exec(path);

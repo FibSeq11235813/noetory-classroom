@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
-<title>Noetory Classroom</title><link rel="stylesheet" href="/classroom.css?sync=825"><link rel="stylesheet" href="/instrument.css?sync=824"><script src="/vendor/pdf-lib.min.js"></script><script type="module" src="/classroom.mjs?sync=825"></script></head>
+<title>Noetory Classroom</title><link rel="stylesheet" href="/classroom.css?sync=825"><link rel="stylesheet" href="/instrument.css?sync=824"><script src="/vendor/pdf-lib.min.js"></script><script type="module" src="/classroom.mjs?sync=826"></script></head>
 <body>
 <header><a class="brand" href="/">Noetory<span> Classroom</span></a><span id="connection" role="status"></span></header>
 <main>
@@ -17,7 +17,7 @@
     </form>
     <div id="teacherAccountDashboard" hidden>
       <div class="heading compact"><h2>Active classes</h2><button id="teacherLogout" type="button">Sign out</button></div>
-      <p class="muted">During class, the workspace owner can view the teacher and student whiteboards.</p><ul id="teacherOwnedClasses"></ul><p id="teacherNoClasses" hidden>Start a class when you’re ready to teach.</p>
+      <ul id="teacherOwnedClasses"></ul><p id="teacherNoClasses" hidden>Start a class when you’re ready to teach.</p>
       <button id="claimLegacyClass" type="button" hidden>Claim this browser’s existing class</button>
       <button id="importTeacherPreferences" type="button" hidden>Import this browser’s teaching preferences</button>
     </div>
@@ -29,7 +29,7 @@
   </dialog>
   <div class="entrances">
     <form id="create" hidden><h2>Teach a class</h2><p>Open your PDF and reveal one page at a time.</p><label id="teacherPasswordWrap" hidden>Teacher password <input id="teacherPassword" type="password" autocomplete="current-password"></label><label>Lesson name <input id="title" maxlength="90" placeholder="Geometry practice"></label><button class="primary">Start a class</button><button id="openRehearsal" type="button" aria-haspopup="dialog">Rehearse a PDF page</button><a id="teacherSignIn" hidden href="/signin-with-chatgpt?return_to=/teach" target="_top">Sign in to teach</a></form>
-    <form id="join" hidden><h2>Welcome to your workspace</h2><p id="joinInstructions">Enter your name and your teacher’s join code to get started.</p><p id="joinMonitoringNotice" hidden>The teacher and workspace owner can view your whiteboard during class.</p><label>Your name <input id="name" maxlength="50" required autocomplete="nickname" placeholder="Your name here"></label><label id="joinCodeWrap">Join code <input id="code" maxlength="12" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="4-character join code"></label><button class="primary">Join class</button></form>
+    <form id="join" hidden><h2>Welcome to your workspace</h2><p id="joinInstructions">Enter your name and your teacher’s join code to get started.</p><label>Your name <input id="name" maxlength="50" required autocomplete="nickname" placeholder="Your name here"></label><label id="joinCodeWrap">Join code <input id="code" maxlength="12" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="4-character join code"></label><button class="primary">Join class</button></form>
   </div>
   <button id="resume" hidden>Resume teaching</button>
   <a id="entrySwitch" class="entry-switch" hidden></a>

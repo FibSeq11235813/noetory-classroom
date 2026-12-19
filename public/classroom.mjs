@@ -286,7 +286,6 @@ const studentTimer=createClassTimer(studentTimerRoot);
 timerToggle.onclick=()=>void teacherTimer.toggle();
 api("/api/config").then(config=>{
   $("teacherPasswordWrap").hidden=!config.teacherPasswordRequired;
-  $("joinMonitoringNotice").hidden=!config.teacherAccounts;
   $("teacherSignIn").hidden=!config.signInRequired;
   $("create").querySelector("button").hidden=!!config.signInRequired;
 }).catch(()=>{});
@@ -449,6 +448,7 @@ async function teach(room) {
   connectPresentation(room.code);
   teacherTimer.reset();teacherTimer.sync(data.timer,data._serverNow);syncCleanTimer(data.timer,data._serverNow);applyClassTools(data.tools);
   show("teacher");
+  if(teacherConfig?.activeClassPDF)await restoreClassPDF();
   void refresh();
 }
 $("copy").onclick=$("copyJoinLinkBesideField").onclick=async()=>{
@@ -486,9 +486,9 @@ $("copyClassCode").onclick=async()=>{
 };
 $("teacherDashboardLink").hidden=!teacherAccount;
 $("end").onclick=async()=>{
-  if(!confirm("End this class and delete its revealed slides and shared submissions from the server?")) return;
+  if(!confirm("End this class and delete its saved PDF, teacher ink, revealed slides, and shared submissions from the server?")) return;
   $("end").disabled=true;
-  try {await api(roomPath(),{method:"DELETE",token:state.token});store.remove(teacherKey);location.href="/teach";}
+  try {await api(roomPath(),{method:"DELETE",token:state.token});store.remove(teacherKey);state.room=null;location.href="/teach";}
   catch(error){notice(error.message);}
   finally{$("end").disabled=false;}
 };
@@ -500,11 +500,72 @@ let teacherPDFFilename="";
 const guideChoices=new Map();
 const teacherPageAnnotations=new Map();
 const annotationKey=(documentKey,page)=>`paperdesk.teacher.${documentKey}.${page}`;
-const readTeacherAnnotations=key=>teacherPageAnnotations.get(key)??store.get(key,{marks:[]});
+const readTeacherAnnotations=key=>teacherPageAnnotations.get(key)??
+  (key.startsWith(`paperdesk.teacher.${savedClassPDF}.`)?{marks:[]}:store.get(key,{marks:[]}));
+let savedClassPDF=null;
+let classPDFWrites=Promise.resolve();
+let pendingClassPDFWrites=0;
+function warnAboutPendingPDF(event){
+  if(!state.room)return;
+  event.preventDefault();
+  event.returnValue="";
+}
+function queueClassPDFWrite(write){
+  if(pendingClassPDFWrites++===0)window.addEventListener("beforeunload",warnAboutPendingPDF);
+  classPDFWrites=classPDFWrites.then(write).catch(error=>notice("Class PDF could not save. "+error.message)).finally(()=>{
+    if(--pendingClassPDFWrites===0)window.removeEventListener("beforeunload",warnAboutPendingPDF);
+  });
+}
+function saveClassPDFPage(key,page,marks){
+  if(!teacherConfig?.activeClassPDF||!state.room||key!==savedClassPDF)return;
+  const path=roomPath()+"/deck",token=state.token;
+  const body={digest:key,page,marks};
+  queueClassPDFWrite(()=>api(path+(marks===undefined?"":"/ink"),{method:"PATCH",token,body}));
+}
+async function restoreClassPDF(){
+  const path=roomPath()+"/deck",token=state.token;
+  const version=state.render;
+  try{
+    const {deck,ink}=await api(path,{token});
+    if(!deck||version!==state.render)return;
+    const blob=await api(path+"/pdf?digest="+deck.digest,{token,image:true});
+    const bytes=await blob.arrayBuffer();
+    const pdf=await loadPDF(bytes);
+    if(version!==state.render){await pdf.destroy();return;}
+    savedClassPDF=deck.digest;
+    for(const [page,marks] of Object.entries(ink)){
+      teacherPageAnnotations.set(annotationKey(deck.digest,page),{marks});
+    }
+    await activateTeacherDocument({pdf,bytes,key:deck.digest,page:Math.min(deck.page,pdf.numPages),title:"",filename:deck.filename});
+  }catch(error){notice("Could not restore the class PDF. "+error.message);}
+}
+function saveClassPDF(bytes,key,filename,pageCount){
+  if(!teacherConfig?.activeClassPDF||!state.room)return;
+  const path=roomPath()+"/deck",token=state.token;
+  const pages=[];
+  for(let page=1;page<=pageCount;page++){
+    const marks=readTeacherAnnotations(annotationKey(key,page)).marks;
+    if(marks?.length)pages.push({page,marks});
+  }
+  savedClassPDF=key;
+  queueClassPDFWrite(async()=>{
+    const headers={"Content-Type":"application/pdf"};
+    if(token)headers.Authorization="Bearer "+token;
+    const res=await fetch(path+"/pdf?"+new URLSearchParams({filename}),{method:"PUT",headers,body:bytes});
+    if(!res.ok)throw new Error((await res.json().catch(()=>null))?.error||"Upload failed.");
+    for(const {page,marks} of pages){
+      await api(path+"/ink",{method:"PATCH",token,body:{digest:key,page,marks}});
+    }
+  });
+}
 function clearTeacherAnnotations(documentKey){
   const prefix=`paperdesk.teacher.${documentKey}.`;
   for(const key of teacherPageAnnotations.keys())if(key.startsWith(prefix))teacherPageAnnotations.delete(key);
   try{clearPDFAnnotations(documentKey,localStorage,annotationNamespace);}catch{}
+  if(documentKey===savedClassPDF){
+    const path=roomPath()+"/deck/ink",token=state.token;
+    queueClassPDFWrite(()=>api(path,{method:"DELETE",token,body:{digest:documentKey}}));
+  }
 }
 const guideSpacingChoices=new Map();
 const guideSpacingFor=key=>normalizeGuideSpacing(guideSpacingChoices.get(key)??store.get("paperdesk.teacher.guideSpacing."+key));
@@ -685,6 +746,7 @@ const teacherBoard=createWhiteboard($("teacherBoard"),{teacher:true,classTimer:t
     const annotations={version:3,marks,crop:teacherBoard.getCrop()};
     teacherPageAnnotations.set(key,annotations);
     store.set(key,annotations);
+    if(!teacherBoardTitle)saveClassPDFPage(fileKey,teacherBoard.getSource().pageNumber,marks);
   }
   if(teacherPageReady&&teacherBoardTitle)updateBoardPageStatus(marks);
   updateDeckAnnotationCount();
@@ -1022,6 +1084,7 @@ async function openPDF(file) {
     $("sourcePage").textContent=`Rendering page ${page}…`;
     const previous=teacherBoardTitle?parkedSlides?.pdf:state.pdf;
     const filename=file.name||"Example PDF";
+    saveClassPDF(bytes,key,filename,pdf.numPages);
     await activateTeacherDocument({pdf,bytes,key,page,title:"",filename});
     if(state.pdf===pdf&&teacherPageReady){
       const name=filename.slice(0,160);
@@ -1122,6 +1185,7 @@ async function renderPage(savedView){
     await teacherBoard.setSource({page,bytes:pdfBytes,pageNumber:state.page,annotationKey:currentTeacherKey},savedView?.marks??saved.marks??[],{...savedView,crop,guides,guideSpacing,guideOffset});
     if(version!==state.render)return;
     store.set("paperdesk.teacher.lastPage."+fileKey,state.page);
+    if(!teacherBoardTitle)saveClassPDFPage(fileKey,state.page);
     $("sourcePage").textContent=state.pdf.numPages>1?teacherPageLabel(state.page)+" / "+state.pdf.numPages:teacherPageLabel(state.page);
     updateBoardPageStatus(teacherBoard.getMarks());
     $("pageGuides").value=guides;
