@@ -284,22 +284,61 @@ a.brand::before,.teacher-brand::before{
   --grid-fine:#245c461e;
   --grid-major:#245c4635;
 }
-[data-appearance=laboratory] :is(body>header,.unified-teacher-header){
-  border-bottom:3px solid #c38953;
-  background-color:var(--chassis);
-  background-image:
-    radial-gradient(circle at 75% 50%,#eabe85 0 2px,#774625 3px 5px,#c38953 6px 7px,transparent 8px),
-    linear-gradient(180deg,transparent calc(50% - 3px),#a16d46 calc(50% - 3px),#724828 50%,#cf9c64 calc(50% + 2px),transparent calc(50% + 3px));
-  background-size:78px 14px,100% 14px;
-  background-repeat:repeat-x;
-  background-position:bottom left;
+[data-appearance=laboratory]{
+  --lab-manifold:url("./appearance/laboratory-manifold.webp");
+  --lab-reservoir:url("./appearance/laboratory-reservoir.webp");
+  --lab-brass:#ba8956;
+  --lab-enamel:#102b1e;
+}
+[data-appearance=laboratory] :is(body>header,.unified-teacher-header,#student>.heading){
+  background:
+    linear-gradient(90deg,#10251cd9 0%,#10251c6e 62%,#10251cba 100%),
+    var(--lab-manifold) center 50% / max(100%, 850px) auto no-repeat,
+    var(--lab-enamel);
+  border-bottom:2px solid var(--lab-brass);
 }
 [data-appearance=laboratory] :is(#teacherBoard,#studentBoard) .tool-rail{
-  background:linear-gradient(90deg,var(--rail) 0 82%,#1d3731 82%,#659585 87%,#35765f 92%,var(--rail) 96%);
-  border-inline-end:2px solid #a97a4b;
+  background:
+    var(--lab-reservoir) center calc(100% + 6px) / 86px auto no-repeat,
+    linear-gradient(90deg,#112d22,#254b36 60%,#112d22);
+  border-inline:1px solid var(--lab-brass);
 }
-[data-appearance=laboratory] .floating-tool-handle{border-bottom:2px solid #b98750}
-[data-appearance=laboratory] #landing{border-top-color:#b98750}
+[data-appearance=laboratory] :is(#teacherBoard,#studentBoard) .board-footer{
+  background:
+    linear-gradient(90deg,#102a21 0%,#102a21 45%,transparent 72%),
+    var(--lab-manifold) right 50% / 620px auto no-repeat,
+    var(--lab-enamel);
+  border-top:2px solid var(--lab-brass);
+}
+[data-appearance=laboratory] :is(.unified-teacher-header,#student>.heading) :is(button,.classroom-options summary),
+[data-appearance=laboratory] :is(#teacherBoard,#studentBoard) :is(.tool-rail,.board-footer) .icon-button{
+  border-color:#a18860;
+  box-shadow:inset 0 1px #fff2,0 1px 2px #07140e80;
+}
+[data-appearance=laboratory] :is(#teacherBoard,#studentBoard) .tool-rail .icon-button:not(:disabled,[aria-pressed=true],[aria-expanded=true],.ink-group-active){
+  background:linear-gradient(#345c46,#223e30);
+  color:#fbf0d3;
+  border:1px solid #a18860;
+}
+[data-appearance=laboratory] :is(#teacherBoard,#studentBoard) .tool-rail .icon-button:not(:disabled,[aria-pressed=true],[aria-expanded=true],.ink-group-active):hover{
+  background:#476c52;
+  color:white;
+}
+[data-appearance=laboratory] :is(.toolbar-popover,.graph-controls){
+  border-color:#9a805a;
+  box-shadow:inset 0 0 0 2px #e6d6af,0 8px 22px #142d2244;
+}
+[data-appearance=laboratory] :is(.floating-tool-handle,.submission-heading){
+  background:linear-gradient(#173b2eaa,#0d231bdd),var(--lab-manifold) center 50% / cover;
+  border-bottom:1px solid var(--lab-brass);
+}
+[data-appearance=laboratory] #landing{border-top-color:var(--lab-brass)}
+@media(max-width:760px), (max-height:540px){
+  [data-appearance=laboratory] :is(#teacherBoard,#studentBoard) .board-footer{
+    background:linear-gradient(90deg,#102a21e8,#102a21b3),var(--lab-manifold) right 50% / 460px auto no-repeat,var(--lab-enamel);
+  }
+  [data-appearance=laboratory] :is(#teacherBoard,#studentBoard) .tool-rail{background-size:65px auto,100% 100%}
+}
 
 :root[data-appearance=field-notes]{
   --metal:#e7dfca;
