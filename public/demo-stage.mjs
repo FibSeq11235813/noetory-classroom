@@ -3,19 +3,22 @@ const demos={
   balance:{title:"Equation Balance",url:"/equation-balance.html",css:"/equation-balance.css"}
 };
 
-export function mountDemoStage({toolbar,cubby,stage,project,openScreen}){
+export function mountDemoStage({toggle,cubby,stage,project,openScreen,restoreFocus,closeTools}){
   const frames=new Map();
   let active=null,snapshot=null,observer=null,pending=0;
-  const toggle=toolbar.querySelector("#demoToggle");
   const title=stage.querySelector("h2");
   const showButton=stage.querySelector("[data-open-screen]");
   const stopButton=stage.querySelector("[data-stop-demo]");
   function setCubby(open,focus=false){
+    if(open)closeTools();
     cubby.hidden=!open;
     toggle.setAttribute("aria-expanded",String(open));
-    if(focus)(open?cubby.querySelector("[data-demo]"):toggle).focus({preventScroll:true});
+    if(focus){
+      if(open)cubby.querySelector("[data-demo]").focus({preventScroll:true});
+      else restoreFocus();
+    }
   }
-  toggle.onclick=event=>setCubby(cubby.hidden,event.detail===0);
+  toggle.onclick=()=>setCubby(cubby.hidden,true);
   cubby.querySelector("[data-close-demos]").onclick=()=>setCubby(false,true);
   function capture(){
     pending=0;
@@ -66,12 +69,12 @@ export function mountDemoStage({toolbar,cubby,stage,project,openScreen}){
     }else watch(frames.get(key));
     showButton.focus({preventScroll:true});
   };
-  function stop(restoreFocus=true){
+  function stop(focus=true){
     if(!active)return;
     active=null;snapshot=null;observer?.disconnect();
     stage.hidden=true;
     project({type:"demo-stage"});
-    if(restoreFocus)toggle.focus({preventScroll:true});
+    if(focus)restoreFocus();
   }
   stopButton.onclick=()=>stop();
   showButton.onclick=()=>{openScreen();if(snapshot)project(snapshot);};

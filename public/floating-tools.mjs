@@ -89,7 +89,11 @@ export function createFloatingTools(root,{onWidgetSelected=()=>{},onPlaceText=()
   };
   for(const child of [...body.children])if(child.matches('label,button,small,.widget-error'))bar.append(child);
  }
- return {activateDrawing:()=>{activeWidget=null;dice.hideControls();coins.hideControls();for(const bar of bars.values())bar.hidden=true;},
+ return {
+  addMenuControls:(...controls)=>menu.body.append(...controls),
+  focusLauncher:()=>launch.focus({preventScroll:true}),
+  closeMenu:()=>{menu.box.hidden=true;},
+  activateDrawing:()=>{activeWidget=null;dice.hideControls();coins.hideControls();for(const bar of bars.values())bar.hidden=true;},
   setPolicy:next=>{policy={...defaultToolPolicy(),...next};dice.setEnabled(policy.dice);coins.setEnabled(policy.coin);for(const key of WIDGET_TOOLS){menu.body.querySelector(`[data-tool="${key}"]`).hidden=!policy[key];if(!policy[key]&&windows.has(key))windows.get(key).box.hidden=true;if(!policy[key]&&bars.has(key))bars.get(key).hidden=true;}launch.hidden=WIDGET_TOOLS.every(key=>!policy[key]);},
   hideInspector:()=>{dice.hideControls();coins.hideControls();for(const bar of bars.values())bar.hidden=true;},open};
 }

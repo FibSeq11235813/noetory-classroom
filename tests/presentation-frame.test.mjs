@@ -51,11 +51,12 @@ test('student native PDF, compatibility preview and submission viewer import the
   assert.deepEqual(standardSlideFrame(1728,864),{x:65,y:4,width:305,height:158});
   assert.equal(standardSlideFrame(612,792),null);
 });
-test('default settings expose one persistent preference without a factory reset action',()=>{
-  const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
-  const source=readFileSync(new URL('../public/classroom.mjs',import.meta.url),'utf8');
-  assert.doesNotMatch(html,/resetFrameDefault|Restore factory default/);
-  assert.doesNotMatch(source,/resetFrameDefault/);
-  assert.match(html,/id="saveFrameDefault"/);
-  assert.match(html,/id="applyFrameDefault"/);
+test("resetting the clean-screen frame uses the saved default directly",()=>{
+  const html=readFileSync(new URL("../public/index.html",import.meta.url),"utf8");
+  const source=readFileSync(new URL("../public/classroom.mjs",import.meta.url),"utf8");
+  const board=readFileSync(new URL("../public/whiteboard.mjs",import.meta.url),"utf8");
+  assert.doesNotMatch(html,/frameDefaultsDialog/);
+  assert.match(source,/onFrameDefaults:applyFrameDefault/);
+  assert.match(source,/applyDefaultFrame\(preferredSlideFrame\(store.get\(framePreferenceKey\)/);
+  assert.match(board,/Reset to default clean-screen frame/);
 });

@@ -3,13 +3,13 @@ import {normalizePageGuides,normalizeGuideSpacing,normalizeGuideOffset,paintPage
 import {paintIntersection} from "./graph-intersections.mjs";
 import {planeDefaults,planeHandles,resizePlane,planeContains,planeCoordinates,nearestPlaneLattice,planeLineEnds,refreshPlaneLines} from "./coordinate-plane.mjs";
 import {textImage,textLayout,resizeTextBox} from "./text-object.mjs";
-import {createFloatingTools} from "./floating-tools.mjs?sync=81";
+import {createFloatingTools} from "./floating-tools.mjs?sync=823";
 import {TOOL_CATALOG,defaultToolPolicy} from "./tool-policy.mjs";
 import {snapGeometry} from "./geometry-snap.mjs";
 import {compassHandles,compassHit,arcStep,paintCompass} from "./compass-tool.mjs";
 import {objectBounds,hitObject,moveObject,duplicateObjects,insideBox,selectionBounds,selectionCorners,resizeFactor,scaleObject} from "./object-selection.mjs";
 import {bindTouchNavigation,touchView} from "./touch-navigation.mjs";
-import {icon,iconButton} from "./ui-icons.mjs";
+import {icon,iconButton} from "./ui-icons.mjs?sync=823";
 import {eraseSweep} from "./partial-erase.mjs";
 import {paintMark,saveAnnotation,loadMarkImages,polar,direction,distance,clamp} from "./marks.mjs";
 import {contactPoint,appendContact,finishContact} from "./tablet-input.mjs";
@@ -83,7 +83,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
           </div>
         </details>
         <button class="board-timer-toggle">Timer</button>
-        <button class="frame-toggle" aria-pressed="false" ${teacher?"":"hidden"}>Adjust clean-screen frame</button><button class="frame-standard" ${teacher?"":"hidden"}>Default frame settings</button><button class="frame-reset" ${teacher?"":"hidden"}>Full page on clean screen</button>
+        <button class="frame-toggle" aria-pressed="false" ${teacher?"":"hidden"}>Adjust clean-screen frame</button><button class="frame-standard" ${teacher?"":"hidden"}>Reset to default clean-screen frame</button><button class="frame-reset" ${teacher?"":"hidden"}>Full page on clean screen</button>
         <button class="board-go-scratch" type="button" hidden>Go to scratch</button>
       </div>
       <div class="plane-tools actions" hidden>
@@ -156,7 +156,7 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     });
     return {group,trigger,options,preferred:group.dataset.initial};
   });
-  for(const [selector,name] of [[".selection-delete","trash"],[".ink-undo","undo"],[".ink-redo","redo"],[".board-out","minus"],[".board-in","plus"],[".board-fit","fit"],[".board-width","width"],[".board-timer-toggle","timer"],[".frame-toggle","frame"],[".frame-standard","settings"],[".frame-reset","screen"]])iconButton(find(selector),name);
+  for(const [selector,name] of [[".selection-delete","trash"],[".ink-undo","undo"],[".ink-redo","redo"],[".board-out","minus"],[".board-in","plus"],[".board-fit","fit"],[".board-width","width"],[".board-timer-toggle","timer"],[".frame-toggle","frame"],[".frame-standard","fit"],[".frame-reset","screen"]])iconButton(find(selector),name);
   const settingsRow=find(".board-tools > .actions"),advanced=document.createElement("details");
   advanced.className="advanced-ink-settings";
   advanced.innerHTML=`<summary title="Input and ink settings" aria-label="Input and ink settings">${icon("settings")}</summary><div class="advanced-ink-content"></div>`;
@@ -1685,6 +1685,9 @@ export function createWhiteboard(root,{onChange=()=>{},onPreview=()=>{},onCropCh
     return output.toDataURL("image/png");
   }
   return {setSource,fit,restorePenWidth,
+    addClassroomControls:(...controls)=>floating?.addMenuControls(...controls),
+    focusClassroomTools:()=>floating?.focusLauncher(),
+    closeClassroomTools:()=>floating?.closeMenu(),
     setPageGuides:(value,spacing,offset)=>{
       pageGuides=normalizePageGuides(value);
       guideSpacing=normalizeGuideSpacing(spacing);

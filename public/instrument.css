@@ -266,3 +266,61 @@ a.brand::before,.teacher-brand::before{
   background-repeat:no-repeat;
   background-attachment:local,local,scroll,scroll;
 }
+
+:root[data-appearance=laboratory]{
+  --metal:#d3e7df;
+  --panel:#edf8ef;
+  --chassis:#16352f;
+  --rail:#204339;
+  --rail-key:#2d584a;
+  --rail-line:#629985;
+  --rail-text:#f1fff5;
+  --signal:#bcf3bd;
+  --navy:#153b31;
+  --accent:#22664e;
+  --line:#8db8a6;
+  --muted:#3f675a;
+  --work-surface:#c3dacf;
+  --grid-fine:#245c461e;
+  --grid-major:#245c4635;
+}
+[data-appearance=laboratory] :is(body>header,.unified-teacher-header){
+  border-bottom:3px solid #c38953;
+  background-color:var(--chassis);
+  background-image:
+    radial-gradient(circle at 75% 50%,#eabe85 0 2px,#774625 3px 5px,#c38953 6px 7px,transparent 8px),
+    linear-gradient(180deg,transparent calc(50% - 3px),#a16d46 calc(50% - 3px),#724828 50%,#cf9c64 calc(50% + 2px),transparent calc(50% + 3px));
+  background-size:78px 14px,100% 14px;
+  background-repeat:repeat-x;
+  background-position:bottom left;
+}
+[data-appearance=laboratory] :is(#teacherBoard,#studentBoard) .tool-rail{
+  background:linear-gradient(90deg,var(--rail) 0 82%,#1d3731 82%,#659585 87%,#35765f 92%,var(--rail) 96%);
+  border-inline-end:2px solid #a97a4b;
+}
+[data-appearance=laboratory] .floating-tool-handle{border-bottom:2px solid #b98750}
+[data-appearance=laboratory] #landing{border-top-color:#b98750}
+
+:root[data-appearance=field-notes]{
+  --metal:#e7dfca;
+  --panel:#faf4e5;
+  --chassis:#37382b;
+  --rail:#454735;
+  --rail-key:#54573f;
+  --rail-line:#8a8969;
+  --rail-text:#fff6df;
+  --signal:#f6df9f;
+  --navy:#363c28;
+  --accent:#596038;
+  --line:#b4ac86;
+  --muted:#615d46;
+  --work-surface:#dfd5b9;
+  --grid-fine:#75644120;
+  --grid-major:#75644138;
+}
+[data-appearance=field-notes] #landing{
+  background-image:repeating-linear-gradient(0deg,transparent 0 23px,#b4ac8638 24px 25px);
+  border-top-color:#85774e;
+}
+[data-appearance=field-notes] :is(body>header,.unified-teacher-header){border-bottom-color:#b5a271}
+[data-appearance=field-notes] :is(.toolbar-popover,.graph-controls){box-shadow:3px 3px 0 #5a51322f}
